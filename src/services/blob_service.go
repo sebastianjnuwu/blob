@@ -352,6 +352,12 @@ func (s *BlobService) OpenFile(ctx context.Context, id uuid.UUID, counterField s
 	if err != nil {
 		return nil, err
 	}
+	return s.OpenBlob(ctx, blob, counterField)
+}
+
+// OpenBlob opens an already-fetched blob without a redundant database lookup
+// and increments the view/download counter asynchronously so it never blocks delivery.
+func (s *BlobService) OpenBlob(ctx context.Context, blob *models.Blob, counterField string) (*BlobFile, error) {
 	bucket, key := BucketKey(blob.Path)
 	info, err := s.storage.Stat(ctx, bucket, key)
 	if err != nil {
@@ -362,7 +368,12 @@ func (s *BlobService) OpenFile(ctx context.Context, id uuid.UUID, counterField s
 		return nil, err
 	}
 	if counterField != "" {
-		_ = s.repo.IncrementCounter(ctx, id, counterField)
+		blobID := blob.ID
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = s.repo.IncrementCounter(bgCtx, blobID, counterField)
+		}()
 	}
 	return &BlobFile{Blob: blob, Reader: reader, Size: info.Size, ModTime: info.ModTime}, nil
 }

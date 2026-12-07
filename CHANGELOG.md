@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format follows Keep a Changelog principles, organized by date.
 
+## [2026-12-07]
+
+### Changed
+- Eliminated redundant Postgres lookup in `serveBlobFile` via `BlobService.OpenBlob` and moved `view_count`/`download_count` updates to an asynchronous goroutine.
+- Added early `If-None-Match` (`304 Not Modified`) handling before disk I/O and `CDN-Cache-Control: public, max-age=31536000, immutable` for public blobs.
+
 ## [2026-11-02]
 
 ### Fixed
