@@ -11,9 +11,13 @@ import (
 	"blob/src/services"
 	queue "blob/src/services/queue"
 	"blob/src/version"
+	"context"
+	"errors"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -75,14 +79,39 @@ func main() {
 
 	logger.Server.Info("Server running at: <cyan>http://%s:%s</>.", cfg.Host, cfg.Port)
 	srv := &http.Server{
-		Addr:         cfg.Host + ":" + cfg.Port,
-		Handler:      handler,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:              cfg.Host + ":" + cfg.Port,
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		WriteTimeout:      0,
+		IdleTimeout:       60 * time.Second,
 	}
-	if err := srv.ListenAndServe(); err != nil {
-		logger.Server.Error("server error: %v", err)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Server.Error("server error: %v", err)
+			os.Exit(1)
+		}
+	case <-ctx.Done():
+		logger.Server.Info("Shutting down server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			logger.Server.Error("server shutdown error: %v", err)
+			os.Exit(1)
+		}
+		if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Server.Error("server error: %v", err)
+			os.Exit(1)
+		}
 	}
 
 }

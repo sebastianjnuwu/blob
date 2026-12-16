@@ -36,7 +36,7 @@ func StartCleanupScheduler() {
 
 	interval := 24 * time.Hour
 	if v := os.Getenv("BLOB_EXPIRED_CLEANUP_INTERVAL"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			interval = d
 		} else {
 			logger.Queue.Warn("Invalid BLOB_EXPIRED_CLEANUP_INTERVAL '%s', using default 24h", v)
@@ -51,7 +51,7 @@ func StartCleanupScheduler() {
 				logger.Queue.Error("AsynqClient is nil! Did you call InitAsynq() first?")
 				return
 			}
-			task := asynq.NewTask(TypeDeleteExpiredBlobs, nil, asynq.Retention(retention))
+			task := asynq.NewTask(TypeDeleteExpiredBlobs, nil, asynq.Retention(retention), asynq.Unique(interval))
 			_, err := services.AsynqClient.Enqueue(task)
 			if err != nil {
 				logger.Queue.Error("Failed to enqueue blob expired task: %v", err)

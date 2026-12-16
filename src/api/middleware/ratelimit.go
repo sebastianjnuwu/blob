@@ -8,7 +8,17 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
+
+var rateLimitScript = redis.NewScript(`
+local count = redis.call("INCR", KEYS[1])
+if count == 1 then
+	redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+return count
+`)
 
 type RateLimiter struct {
 	max    int
@@ -51,13 +61,18 @@ func clientIP(r *http.Request) string {
 
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if database.RedisClient == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		ip := clientIP(r)
 		key := "ratelimit:" + ip
-		count, err := database.RedisClient.Incr(database.Ctx, key).Result()
-		if err == nil && count == 1 {
-			database.RedisClient.PExpire(database.Ctx, key, rl.window)
+		count, err := rateLimitScript.Run(r.Context(), database.RedisClient, []string{key}, rl.window.Milliseconds()).Int64()
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
 		}
-		if err != nil || int(count) > rl.max {
+		if int(count) > rl.max {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusTooManyRequests)
 			_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "rate limit exceeded"})

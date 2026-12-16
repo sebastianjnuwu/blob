@@ -306,7 +306,6 @@ func s3GetObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	}
 	defer f.Reader.Close()
 	w.Header().Set("Content-Type", blob.Mime)
-	w.Header().Set("Content-Length", strconv.FormatInt(f.Size, 10))
 	w.Header().Set("ETag", etagOf(blob.Hash))
 	w.Header().Set("Last-Modified", blob.UpdatedAt.UTC().Format(http.TimeFormat))
 	w.Header().Set("Accept-Ranges", "bytes")

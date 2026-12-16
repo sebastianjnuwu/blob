@@ -44,7 +44,7 @@ func verifyS3(r *http.Request, now time.Time, lookup func(string) (string, map[P
 
 	amzDate := r.Header.Get("X-Amz-Date")
 	t, err := time.Parse("20060102T150405Z", amzDate)
-	if err != nil {
+	if err != nil || t.Format("20060102") != datestamp {
 		return nil
 	}
 	if skew := now.Sub(t); skew > 15*time.Minute || skew < -15*time.Minute {
@@ -56,29 +56,17 @@ func verifyS3(r *http.Request, now time.Time, lookup func(string) (string, map[P
 		return nil
 	}
 
-	names := strings.Split(strings.ToLower(signedHeaders), ";")
-	sort.Strings(names)
-	lines := make([]string, 0, len(names))
-	for _, n := range names {
-		n = strings.TrimSpace(n)
-		var v string
-		if n == "host" {
-			v = r.Host
-		} else {
-			v = r.Header.Get(http.CanonicalHeaderKey(n))
-		}
-		if v == "" {
-			return nil
-		}
-		lines = append(lines, n+":"+strings.Join(strings.Fields(v), " "))
+	canonicalHeaders, signedHeaderList, ok := canonicalizeHeaders(r, signedHeaders)
+	if !ok {
+		return nil
 	}
 
 	canonical := strings.Join([]string{
 		r.Method,
 		encodeURI(r.URL.EscapedPath()),
 		encodeQuery(r.URL.Query()),
-		strings.Join(lines, "\n") + "\n",
-		strings.Join(names, ";"),
+		canonicalHeaders,
+		signedHeaderList,
 		payload,
 	}, "\n")
 
@@ -164,11 +152,11 @@ func verifyS3Presigned(r *http.Request, now time.Time, lookup func(string) (stri
 		return nil
 	}
 	t, err := time.Parse("20060102T150405Z", amzDate)
-	if err != nil {
+	if err != nil || t.Format("20060102") != datestamp {
 		return nil
 	}
 	ttl, err := strconv.Atoi(expires)
-	if err != nil || ttl <= 0 {
+	if err != nil || ttl <= 0 || ttl > 604800 {
 		return nil
 	}
 	if now.After(t.Add(time.Duration(ttl) * time.Second)) {
@@ -182,28 +170,16 @@ func verifyS3Presigned(r *http.Request, now time.Time, lookup func(string) (stri
 		}
 		filtered[k] = vs
 	}
-	names := strings.Split(strings.ToLower(signedHeaders), ";")
-	sort.Strings(names)
-	lines := make([]string, 0, len(names))
-	for _, n := range names {
-		n = strings.TrimSpace(n)
-		var v string
-		if n == "host" {
-			v = r.Host
-		} else {
-			v = r.Header.Get(http.CanonicalHeaderKey(n))
-		}
-		if v == "" {
-			return nil
-		}
-		lines = append(lines, n+":"+strings.Join(strings.Fields(v), " "))
+	canonicalHeaders, signedHeaderList, ok := canonicalizeHeaders(r, signedHeaders)
+	if !ok {
+		return nil
 	}
 	canonical := strings.Join([]string{
 		r.Method,
 		encodeURI(r.URL.EscapedPath()),
 		encodeQuery(filtered),
-		strings.Join(lines, "\n") + "\n",
-		strings.Join(names, ";"),
+		canonicalHeaders,
+		signedHeaderList,
 		"UNSIGNED-PAYLOAD",
 	}, "\n")
 	scopeStr := strings.Join(scope[1:4], "/") + "/aws4_request"
@@ -213,6 +189,47 @@ func verifyS3Presigned(r *http.Request, now time.Time, lookup func(string) (stri
 		return nil
 	}
 	return &APIKey{Token: "s3:" + accessKey, AccessKey: accessKey, Perms: perms}
+}
+
+// canonicalizeHeaders validates and canonicalizes the SigV4 SignedHeaders list.
+func canonicalizeHeaders(r *http.Request, signedHeaders string) (string, string, bool) {
+	names := strings.Split(strings.ToLower(signedHeaders), ";")
+	hasHost := false
+	for i := range names {
+		names[i] = strings.TrimSpace(names[i])
+		if names[i] == "" {
+			return "", "", false
+		}
+		if names[i] == "host" {
+			hasHost = true
+		}
+	}
+	if !hasHost {
+		return "", "", false
+	}
+	sort.Strings(names)
+	lines := make([]string, 0, len(names))
+	for _, n := range names {
+		var v string
+		if n == "host" {
+			v = strings.Join(strings.Fields(r.Host), " ")
+		} else {
+			vals := r.Header.Values(http.CanonicalHeaderKey(n))
+			if len(vals) == 0 {
+				return "", "", false
+			}
+			norm := make([]string, len(vals))
+			for i, val := range vals {
+				norm[i] = strings.Join(strings.Fields(val), " ")
+			}
+			v = strings.Join(norm, ",")
+		}
+		if v == "" {
+			return "", "", false
+		}
+		lines = append(lines, n+":"+v)
+	}
+	return strings.Join(lines, "\n") + "\n", strings.Join(names, ";"), true
 }
 
 // encodeURI normalizes an escaped path: keeps '/' and valid %XX triplets,

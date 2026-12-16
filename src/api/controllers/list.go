@@ -23,6 +23,9 @@ func ListBlobsController(w http.ResponseWriter, r *http.Request) {
 	if pageSize < 1 {
 		pageSize = 20
 	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
 
 	result, err := services.Blobs.List(r.Context(), repository.ListFilter{
 		Bucket:   q.Get("bucket"),

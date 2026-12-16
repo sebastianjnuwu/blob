@@ -1,6 +1,7 @@
 package events
 
 import (
+	"log"
 	"sync"
 	"time"
 
@@ -32,30 +33,39 @@ type Event struct {
 // Handler receives published events.
 type Handler func(Event)
 
+type subscription struct {
+	id      uint64
+	handler Handler
+}
+
 // Bus is a lightweight in-process pub/sub for internal events. It enables
 // logging, metrics and future plugins without coupling callers.
 type Bus struct {
 	mu       sync.RWMutex
-	handlers map[EventType][]Handler
+	nextID   uint64
+	handlers map[EventType][]subscription
 }
 
 // NewBus creates an empty event bus.
 func NewBus() *Bus {
-	return &Bus{handlers: make(map[EventType][]Handler)}
+	return &Bus{handlers: make(map[EventType][]subscription)}
 }
 
 // Subscribe registers a handler for an event type and returns an unsubscribe func.
 func (b *Bus) Subscribe(t EventType, h Handler) func() {
 	b.mu.Lock()
-	b.handlers[t] = append(b.handlers[t], h)
+	b.nextID++
+	id := b.nextID
+	b.handlers[t] = append(b.handlers[t], subscription{id: id, handler: h})
 	b.mu.Unlock()
 
 	return func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		for i, existing := range b.handlers[t] {
-			if &existing == &h {
-				b.handlers[t] = append(b.handlers[t][:i], b.handlers[t][i+1:]...)
+		subs := b.handlers[t]
+		for i, existing := range subs {
+			if existing.id == id {
+				b.handlers[t] = append(subs[:i], subs[i+1:]...)
 				break
 			}
 		}
@@ -68,8 +78,11 @@ func (b *Bus) Publish(e Event) {
 		e.Timestamp = time.Now().UTC()
 	}
 	b.mu.RLock()
-	handlers := make([]Handler, 0, len(b.handlers[e.Type]))
-	handlers = append(handlers, b.handlers[e.Type]...)
+	subs := b.handlers[e.Type]
+	handlers := make([]Handler, len(subs))
+	for i, s := range subs {
+		handlers[i] = s.handler
+	}
 	b.mu.RUnlock()
 
 	for _, h := range handlers {
@@ -77,7 +90,7 @@ func (b *Bus) Publish(e Event) {
 			defer func() {
 				if rec := recover(); rec != nil {
 					// a panicking handler must not take the process down
-					_ = rec
+					log.Printf("events: handler panic for %s: %v", ev.Type, rec)
 				}
 			}()
 			handler(ev)

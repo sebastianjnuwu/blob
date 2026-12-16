@@ -50,7 +50,10 @@ func Postgres() {
 }
 
 func openPostgres(dsn string) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
+		SkipDefaultTransaction: true,
+		PrepareStmt:            true,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +62,14 @@ func openPostgres(dsn string) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// Pool sizing avoids constant TCP/TLS reconnects under concurrency
+	// (Go's default MaxIdleConns=2 causes latency spikes) and recycles stale
+	// connections before NAT/proxy timeouts.
+	sqlDB.SetMaxOpenConns(25)
+	sqlDB.SetMaxIdleConns(10)
+	sqlDB.SetConnMaxLifetime(30 * time.Minute)
+	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
 
 	if err := sqlDB.Ping(); err != nil {
 		sqlDB.Close()

@@ -32,64 +32,32 @@ func BlobMetricsController(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var totalBlobs int64
-	database.DB.Model(&models.Blob{}).Count(&totalBlobs)
+	db := database.DB.WithContext(r.Context())
 
-	var totalSizeNull sql.NullInt64
-	database.DB.Model(&models.Blob{}).Select("SUM(size)").Scan(&totalSizeNull)
-	totalSize := int64(0)
-	if totalSizeNull.Valid {
-		totalSize = totalSizeNull.Int64
+	var agg struct {
+		TotalBlobs    int64
+		TotalSize     sql.NullInt64
+		AvgSize       sql.NullFloat64
+		DownloadCount sql.NullInt64
+		ViewCount     sql.NullInt64
+		MaxSize       sql.NullInt64
+		MinSize       sql.NullInt64
 	}
+	db.Model(&models.Blob{}).
+		Select("COUNT(*) as total_blobs, SUM(size) as total_size, AVG(size) as avg_size, SUM(download_count) as download_count, SUM(view_count) as view_count, MAX(size) as max_size, MIN(size) as min_size").
+		Scan(&agg)
 
+	totalBlobs := agg.TotalBlobs
+	totalSize := agg.TotalSize.Int64
 	storageFree := maxStorage - totalSize
-
-	var avgSizeNull sql.NullFloat64
-	database.DB.Model(&models.Blob{}).Select("AVG(size)").Scan(&avgSizeNull)
-	avgSize := float64(0)
-	if avgSizeNull.Valid {
-		avgSize = avgSizeNull.Float64
-	}
-
-	var downloadCountNull sql.NullInt64
-	database.DB.Model(&models.Blob{}).Select("SUM(download_count)").Scan(&downloadCountNull)
-	downloadCount := int64(0)
-	if downloadCountNull.Valid {
-		downloadCount = downloadCountNull.Int64
-	}
-
-	var viewCountNull sql.NullInt64
-	database.DB.Model(&models.Blob{}).Select("SUM(view_count)").Scan(&viewCountNull)
-	viewCount := int64(0)
-	if viewCountNull.Valid {
-		viewCount = viewCountNull.Int64
-	}
-
-	var maxSizeNull sql.NullInt64
-	database.DB.Model(&models.Blob{}).Select("MAX(size)").Scan(&maxSizeNull)
-	maxSize := int64(0)
-	if maxSizeNull.Valid {
-		maxSize = maxSizeNull.Int64
-	}
-
-	var minSizeNull sql.NullInt64
-	database.DB.Model(&models.Blob{}).Select("MIN(size)").Scan(&minSizeNull)
-	minSize := int64(0)
-	if minSizeNull.Valid {
-		minSize = minSizeNull.Int64
-	}
-
-	var publicCount int64
-	database.DB.Model(&models.Blob{}).Where("public = true").Count(&publicCount)
-
-	var privateCount int64
-	database.DB.Model(&models.Blob{}).Where("public = false OR public IS NULL").Count(&privateCount)
-
-	var expiredCount int64
-	database.DB.Model(&models.Blob{}).Where("expires_at IS NOT NULL AND expires_at < NOW()").Count(&expiredCount)
+	avgSize := agg.AvgSize.Float64
+	downloadCount := agg.DownloadCount.Int64
+	viewCount := agg.ViewCount.Int64
+	maxSize := agg.MaxSize.Int64
+	minSize := agg.MinSize.Int64
 
 	var multipartCompleted int64
-	database.DB.Model(&models.MultipartUpload{}).Where("completed = true").Count(&multipartCompleted)
+	db.Model(&models.MultipartUpload{}).Where("completed = true").Count(&multipartCompleted)
 
 	// buckets
 	type BucketStat struct {
@@ -100,7 +68,7 @@ func BlobMetricsController(w http.ResponseWriter, r *http.Request) {
 		Private int64
 	}
 	var bucketStats []BucketStat
-	database.DB.Model(&models.Blob{}).
+	db.Model(&models.Blob{}).
 		Select("bucket, COUNT(*) as count, SUM(size) as size, SUM(CASE WHEN public = true THEN 1 ELSE 0 END) as public, SUM(CASE WHEN public = false OR public IS NULL THEN 1 ELSE 0 END) as private").
 		Group("bucket").Scan(&bucketStats)
 
@@ -124,7 +92,7 @@ func BlobMetricsController(w http.ResponseWriter, r *http.Request) {
 		Size  int64
 	}
 	var typeStats []TypeStat
-	database.DB.Model(&models.Blob{}).
+	db.Model(&models.Blob{}).
 		Select("mime, COUNT(*) as count, SUM(size) as size").
 		Group("mime").Scan(&typeStats)
 
@@ -139,7 +107,7 @@ func BlobMetricsController(w http.ResponseWriter, r *http.Request) {
 
 	// último upload
 	var lastUpload models.Blob
-	database.DB.Model(&models.Blob{}).Order("created_at desc").First(&lastUpload)
+	db.Model(&models.Blob{}).Order("created_at desc").First(&lastUpload)
 
 	summary := map[string]interface{}{
 		"total_blobs":         totalBlobs,

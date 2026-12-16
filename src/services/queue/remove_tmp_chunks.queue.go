@@ -42,7 +42,7 @@ func removeOldTmpChunks(ctx context.Context) error {
 func StartTmpCleanupScheduler() {
 	interval := 24 * time.Hour
 	if v := os.Getenv("BLOB_TMP_CLEANUP_INTERVAL"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			interval = d
 		} else {
 			logger.Queue.Warn("Invalid BLOB_TMP_CLEANUP_INTERVAL '%s': %v (using default 24h)", v, err)
@@ -53,7 +53,7 @@ func StartTmpCleanupScheduler() {
 	logger.Queue.Info("Tmp chunk cleanup scheduler started (interval: %v, retention: %v)", interval, retention)
 	go func() {
 		for {
-			task := asynq.NewTask(TypeRemoveTmpChunks, nil, asynq.Retention(retention))
+			task := asynq.NewTask(TypeRemoveTmpChunks, nil, asynq.Retention(retention), asynq.Unique(interval))
 			if services.AsynqClient != nil {
 				_, err := services.AsynqClient.Enqueue(task)
 				if err != nil {

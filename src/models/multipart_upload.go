@@ -15,9 +15,9 @@ type MultipartUpload struct {
 	Filename   string         `gorm:"type:text;not null" json:"filename"`
 	Size       int64          `gorm:"type:bigint;not null" json:"size"`
 	ChunksDone datatypes.JSON `gorm:"type:jsonb" json:"chunks_done"`
-	CreatedAt  time.Time      `gorm:"type:timestamptz;not null;autoCreateTime" json:"created_at"`
+	CreatedAt  time.Time      `gorm:"type:timestamptz;not null;autoCreateTime;index:idx_multipart_completed_created,priority:2" json:"created_at"`
 	UpdatedAt  time.Time      `gorm:"type:timestamptz;not null;autoUpdateTime" json:"updated_at"`
-	Completed  bool           `gorm:"type:boolean;not null;default:false" json:"completed"`
+	Completed  bool           `gorm:"type:boolean;not null;default:false;index:idx_multipart_completed_created,priority:1" json:"completed"`
 }
 
 func (m *MultipartUpload) BeforeCreate(tx *gorm.DB) (err error) {

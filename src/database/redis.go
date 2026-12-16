@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"os"
+	"time"
 
 	"blob/src/lib/logger"
 
@@ -28,7 +29,9 @@ func Redis() {
 
 	RedisClient = redis.NewClient(opt)
 
-	if err := RedisClient.Ping(Ctx).Err(); err != nil {
+	pingCtx, cancel := context.WithTimeout(Ctx, 5*time.Second)
+	defer cancel()
+	if err := RedisClient.Ping(pingCtx).Err(); err != nil {
 		logger.Database.Error("%v", err)
 	} else {
 		logger.Database.Info("Connected successfully.")

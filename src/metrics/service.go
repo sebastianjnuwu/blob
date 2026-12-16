@@ -30,13 +30,29 @@ func New() *Service {
 	return &Service{}
 }
 
+// pruneEvents removes timestamps at or before cutoff in-place.
+func pruneEvents(events []time.Time, cutoff time.Time) []time.Time {
+	i := 0
+	for i < len(events) && !events[i].After(cutoff) {
+		i++
+	}
+	if i == 0 {
+		return events
+	}
+	if i == len(events) {
+		return events[:0]
+	}
+	return append(events[:0], events[i:]...)
+}
+
 // RecordUpload tracks a completed upload of n bytes taking dur.
 func (s *Service) RecordUpload(n int64, dur time.Duration) {
 	s.uploadsTotal.Add(1)
 	s.uploadBytes.Add(n)
 	now := time.Now()
+	cutoff := now.Add(-time.Minute)
 	s.mu.Lock()
-	s.uploadEvents = append(s.uploadEvents, now)
+	s.uploadEvents = append(pruneEvents(s.uploadEvents, cutoff), now)
 	s.lastUpload = now
 	s.totalUploadDur += dur
 	s.mu.Unlock()
@@ -47,8 +63,9 @@ func (s *Service) RecordDownload(n int64, dur time.Duration) {
 	s.downloadsTotal.Add(1)
 	s.downloadBytes.Add(n)
 	now := time.Now()
+	cutoff := now.Add(-time.Minute)
 	s.mu.Lock()
-	s.downloadEvents = append(s.downloadEvents, now)
+	s.downloadEvents = append(pruneEvents(s.downloadEvents, cutoff), now)
 	s.lastDownload = now
 	s.totalDownloadDur += dur
 	s.mu.Unlock()
@@ -96,25 +113,16 @@ func (s *Service) Snapshot() Snapshot {
 	}
 
 	cutoff := now.Add(-time.Minute)
-	var upm, dpm int
-	for _, t := range s.uploadEvents {
-		if t.After(cutoff) {
-			upm++
-		}
-	}
-	for _, t := range s.downloadEvents {
-		if t.After(cutoff) {
-			dpm++
-		}
-	}
-	snap.UploadsPerMinute = float64(upm)
-	snap.DownloadsPerMin = float64(dpm)
+	s.uploadEvents = pruneEvents(s.uploadEvents, cutoff)
+	s.downloadEvents = pruneEvents(s.downloadEvents, cutoff)
+	snap.UploadsPerMinute = float64(len(s.uploadEvents))
+	snap.DownloadsPerMin = float64(len(s.downloadEvents))
 
-	if upm > 0 {
-		snap.AvgUploadMs = float64(s.totalUploadDur.Milliseconds()) / float64(upm)
+	if snap.UploadsTotal > 0 {
+		snap.AvgUploadMs = float64(s.totalUploadDur.Milliseconds()) / float64(snap.UploadsTotal)
 	}
-	if dpm > 0 {
-		snap.AvgDownloadMs = float64(s.totalDownloadDur.Milliseconds()) / float64(dpm)
+	if snap.DownloadsTotal > 0 {
+		snap.AvgDownloadMs = float64(s.totalDownloadDur.Milliseconds()) / float64(snap.DownloadsTotal)
 	}
 	if !s.lastUpload.IsZero() {
 		snap.LastUpload = s.lastUpload.Format(time.RFC3339)

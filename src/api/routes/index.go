@@ -34,10 +34,12 @@ func RegisterRoutes(mux *http.ServeMux, limiter *middleware.RateLimiter) {
 		}
 	}
 
+	s3Handler := limiter.Middleware(http.HandlerFunc(controllers.S3Handler))
+
 	// GET / (public root) — S3 ListBuckets/ListObjects when S3-flavored.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" || hasS3Marker(r) {
-			controllers.S3Handler(w, r)
+			s3Handler.ServeHTTP(w, r)
 			return
 		}
 		GETHandler(w, r)

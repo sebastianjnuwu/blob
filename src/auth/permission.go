@@ -24,6 +24,9 @@ type APIKey struct {
 
 // HasPerm reports whether the key allows the given operation.
 func (k *APIKey) HasPerm(p Permission) bool {
+	if k == nil {
+		return false
+	}
 	if k.Perms[PermAll] {
 		return true
 	}

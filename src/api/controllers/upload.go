@@ -24,7 +24,11 @@ func UploadBlobController(w http.ResponseWriter, r *http.Request) {
 		cfg = config.Load()
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, cfg.MaxChunkSize)
+	maxBodySize := cfg.MaxChunkSize
+	if cfg.MaxUploadSize > 0 {
+		maxBodySize = cfg.MaxUploadSize + (1 << 20)
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 
 	fields := validators.UploadFields{
 		Bucket:    r.FormValue("bucket"),

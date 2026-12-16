@@ -27,7 +27,7 @@ func (r *MultipartRepository) Create(ctx context.Context, upload *models.Multipa
 
 func (r *MultipartRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.MultipartUpload, error) {
 	var upload models.MultipartUpload
-	if err := r.db.WithContext(ctx).First(&upload, "id = ?", id).Error; err != nil {
+	if err := r.db.WithContext(ctx).Take(&upload, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
 	return &upload, nil
@@ -58,11 +58,12 @@ func (r *MultipartRepository) FindIncomplete(ctx context.Context, limit int) ([]
 	return uploads, err
 }
 
-// FindIncompleteOlderThan returns unfinished upload sessions older than cutoff.
+// FindIncompleteOlderThan returns up to 500 unfinished upload sessions older than cutoff.
 func (r *MultipartRepository) FindIncompleteOlderThan(ctx context.Context, cutoff time.Time) ([]models.MultipartUpload, error) {
 	var uploads []models.MultipartUpload
 	err := r.db.WithContext(ctx).
 		Where("(completed = ? OR completed IS NULL) AND created_at < ?", false, cutoff).
+		Limit(500).
 		Find(&uploads).Error
 	return uploads, err
 }

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format follows Keep a Changelog principles, organized by date.
 
+## [2026-12-16]
+
+### Changed
+- Configured Postgres connection pool (`MaxOpenConns=25`, `MaxIdleConns=10`, `ConnMaxLifetime=30m`, `ConnMaxIdleTime=5m`) and enabled GORM `SkipDefaultTransaction` and `PrepareStmt` to eliminate query latency spikes and unnecessary transaction round-trips.
+- Added additive indexes on `blobs` (`(bucket, filename, created_at DESC)`, `(bucket, created_at DESC)`, `(hash, created_at DESC)`, `(path)`, `(expires_at)`, `(deleted_at, created_at DESC)`) and `multipart_uploads` (`(completed, created_at)`).
+- Added a 30s in-memory TTL cache for active API keys and S3 credentials in `auth.Verify` / `auth.S3Credentials`.
+- Replaced full-row `FindByPath` hydration with `CountByPath` during deletion, skipped the second `List` query when `total == 0`, and switched `IncrementCounter` to `UpdateColumn`.
+
 ## [2026-12-07]
 
 ### Changed

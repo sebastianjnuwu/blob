@@ -12,6 +12,8 @@ import (
 	"blob/src/services"
 )
 
+var validBucketRegex = regexp.MustCompile(`^[a-zA-Z0-9/_-]+$`)
+
 // EditBlobController handles POST /blob/{id}
 func EditBlobController(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseBlobID(r)
@@ -53,7 +55,7 @@ func EditBlobController(w http.ResponseWriter, r *http.Request) {
 			functions.WriteJSONError(w, "Invalid bucket name", http.StatusBadRequest)
 			return
 		}
-		if !regexp.MustCompile(`^[a-zA-Z0-9/_-]+$`).MatchString(*req.Bucket) {
+		if !validBucketRegex.MatchString(*req.Bucket) {
 			functions.WriteJSONError(w, "Bucket can only contain letters, numbers, '/', '-', and '_'", http.StatusBadRequest)
 			return
 		}

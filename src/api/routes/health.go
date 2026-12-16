@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -17,9 +18,12 @@ func HealthHandler(w http.ResponseWriter, r *http.Request) {
 
 	components := map[string]string{"status": "ok"}
 
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
 	if database.DB != nil {
 		if sqlDB, err := database.DB.DB(); err == nil {
-			if err := sqlDB.Ping(); err != nil {
+			if err := sqlDB.PingContext(ctx); err != nil {
 				components["database"] = "unreachable"
 				healthy = false
 			} else {
@@ -32,7 +36,7 @@ func HealthHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if database.RedisClient != nil {
-		if err := database.RedisClient.Ping(database.Ctx).Err(); err != nil {
+		if err := database.RedisClient.Ping(ctx).Err(); err != nil {
 			components["redis"] = "unreachable"
 			healthy = false
 		} else {

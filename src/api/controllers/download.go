@@ -2,9 +2,9 @@ package controllers
 
 import (
 	"crypto/subtle"
+	"mime"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,8 +106,11 @@ func serveBlobFile(w http.ResponseWriter, r *http.Request, action auth.Action, d
 	defer blobFile.Reader.Close()
 
 	w.Header().Set("Content-Type", blob.Mime)
-	w.Header().Set("Content-Disposition", disposition+`; filename="`+blob.Filename+`"`)
-	w.Header().Set("Content-Length", strconv.FormatInt(blobFile.Size, 10))
+	if cd := mime.FormatMediaType(disposition, map[string]string{"filename": blob.Filename}); cd != "" {
+		w.Header().Set("Content-Disposition", cd)
+	} else {
+		w.Header().Set("Content-Disposition", disposition)
+	}
 	w.Header().Set("Accept-Ranges", "bytes")
 	if blob.Hash != "" {
 		w.Header().Set("ETag", `"`+blob.Hash+`"`)

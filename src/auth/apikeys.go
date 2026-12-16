@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"sync"
+	"time"
 
 	"blob/src/database"
 	"blob/src/lib/logger"
@@ -13,6 +15,31 @@ import (
 
 // hmacSecretKey is the settings key holding the HMAC secret for signed URLs.
 const hmacSecretKey = "signed_url_secret"
+
+// apiKeyCacheTTL limits how long active API keys stay cached in memory so
+// authenticated requests avoid a Postgres round-trip on every call while
+// revocations still take effect promptly.
+const apiKeyCacheTTL = 30 * time.Second
+
+// apiKeyCacheMaxSize caps in-memory API key caches to prevent unbounded growth.
+const apiKeyCacheMaxSize = 1000
+
+type cachedBearerKey struct {
+	perms     map[Permission]bool
+	expiresAt time.Time
+}
+
+type cachedS3Key struct {
+	secret    string
+	perms     map[Permission]bool
+	expiresAt time.Time
+}
+
+var (
+	keyCacheMu  sync.RWMutex
+	bearerCache = make(map[string]cachedBearerKey)
+	s3KeyCache  = make(map[string]cachedS3Key)
+)
 
 // signedSecret caches the HMAC secret after bootstrap.
 var signedSecret string
@@ -39,6 +66,22 @@ func Verify(bearerToken string) *APIKey {
 		return nil
 	}
 	want := HashToken(bearerToken)
+
+	now := time.Now()
+	keyCacheMu.RLock()
+	entry, ok := bearerCache[want]
+	keyCacheMu.RUnlock()
+	if ok {
+		if now.Before(entry.expiresAt) {
+			return &APIKey{Token: bearerToken, Perms: entry.perms}
+		}
+		keyCacheMu.Lock()
+		if cur, exists := bearerCache[want]; exists && !now.Before(cur.expiresAt) {
+			delete(bearerCache, want)
+		}
+		keyCacheMu.Unlock()
+	}
+
 	var row models.ApiKey
 	if err := database.DB.Where("token_hash = ? AND active = ?", want, true).First(&row).Error; err != nil {
 		return nil
@@ -46,7 +89,24 @@ func Verify(bearerToken string) *APIKey {
 	if row.TokenHash == nil || subtle.ConstantTimeCompare([]byte(*row.TokenHash), []byte(want)) != 1 {
 		return nil
 	}
-	return &APIKey{Token: bearerToken, Perms: parsePermissions(row.Scopes)}
+	perms := parsePermissions(row.Scopes)
+
+	keyCacheMu.Lock()
+	if len(bearerCache) >= apiKeyCacheMaxSize {
+		pruneNow := time.Now()
+		for k, v := range bearerCache {
+			if !pruneNow.Before(v.expiresAt) {
+				delete(bearerCache, k)
+			}
+		}
+		if len(bearerCache) >= apiKeyCacheMaxSize {
+			bearerCache = make(map[string]cachedBearerKey)
+		}
+	}
+	bearerCache[want] = cachedBearerKey{perms: perms, expiresAt: time.Now().Add(apiKeyCacheTTL)}
+	keyCacheMu.Unlock()
+
+	return &APIKey{Token: bearerToken, Perms: perms}
 }
 
 // S3Credentials returns the plaintext secret and permissions for an access
@@ -55,6 +115,22 @@ func S3Credentials(accessKeyID string) (string, map[Permission]bool, bool) {
 	if accessKeyID == "" || database.DB == nil {
 		return "", nil, false
 	}
+
+	now := time.Now()
+	keyCacheMu.RLock()
+	entry, ok := s3KeyCache[accessKeyID]
+	keyCacheMu.RUnlock()
+	if ok {
+		if now.Before(entry.expiresAt) {
+			return entry.secret, entry.perms, true
+		}
+		keyCacheMu.Lock()
+		if cur, exists := s3KeyCache[accessKeyID]; exists && !now.Before(cur.expiresAt) {
+			delete(s3KeyCache, accessKeyID)
+		}
+		keyCacheMu.Unlock()
+	}
+
 	var row models.ApiKey
 	if err := database.DB.Where("access_key_id = ? AND active = ?", accessKeyID, true).First(&row).Error; err != nil {
 		return "", nil, false
@@ -62,7 +138,24 @@ func S3Credentials(accessKeyID string) (string, map[Permission]bool, bool) {
 	if row.Secret == "" {
 		return "", nil, false
 	}
-	return row.Secret, parsePermissions(row.Scopes), true
+	perms := parsePermissions(row.Scopes)
+
+	keyCacheMu.Lock()
+	if len(s3KeyCache) >= apiKeyCacheMaxSize {
+		pruneNow := time.Now()
+		for k, v := range s3KeyCache {
+			if !pruneNow.Before(v.expiresAt) {
+				delete(s3KeyCache, k)
+			}
+		}
+		if len(s3KeyCache) >= apiKeyCacheMaxSize {
+			s3KeyCache = make(map[string]cachedS3Key)
+		}
+	}
+	s3KeyCache[accessKeyID] = cachedS3Key{secret: row.Secret, perms: perms, expiresAt: time.Now().Add(apiKeyCacheTTL)}
+	keyCacheMu.Unlock()
+
+	return row.Secret, perms, true
 }
 
 // API keys are never auto-generated: create them with `blob admin create`.
@@ -82,9 +175,11 @@ func EnsureBootstrap() {
 			return
 		}
 		s = models.Setting{Key: hmacSecretKey, Value: secret}
-		if err := database.DB.Create(&s).Error; err != nil {
-			logger.Database.Error("bootstrap HMAC secret: %v", err)
-			return
+		if err := database.DB.Where(models.Setting{Key: hmacSecretKey}).Attrs(models.Setting{Value: secret}).FirstOrCreate(&s).Error; err != nil {
+			if err2 := database.DB.Where("key = ?", hmacSecretKey).First(&s).Error; err2 != nil {
+				logger.Database.Error("bootstrap HMAC secret: %v", err)
+				return
+			}
 		}
 	}
 	signedSecret = s.Value

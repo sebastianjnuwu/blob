@@ -35,7 +35,7 @@ func Sign(secret string, id string, action Action, expires time.Time) string {
 // VerifySignature checks a signature from the URL against the expected one for
 // id/action. It is constant-time on the signature comparison.
 func VerifySignature(secret string, id string, action Action, expiresStr, signature string, now time.Time) bool {
-	if signature == "" {
+	if secret == "" || signature == "" {
 		return false
 	}
 	expires, err := strconv.ParseInt(expiresStr, 10, 64)

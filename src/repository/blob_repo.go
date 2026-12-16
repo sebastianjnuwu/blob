@@ -26,7 +26,7 @@ func (r *BlobRepository) Create(ctx context.Context, blob *models.Blob) error {
 
 func (r *BlobRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Blob, error) {
 	var blob models.Blob
-	if err := r.db.WithContext(ctx).First(&blob, "id = ?", id).Error; err != nil {
+	if err := r.db.WithContext(ctx).Take(&blob, "id = ?", id).Error; err != nil {
 		return nil, err
 	}
 	return &blob, nil
@@ -106,6 +106,9 @@ func (r *BlobRepository) List(ctx context.Context, f ListFilter) ([]models.Blob,
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if total == 0 {
+		return []models.Blob{}, 0, nil
+	}
 
 	var blobs []models.Blob
 	if err := query.Order(order).Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Find(&blobs).Error; err != nil {
@@ -131,17 +134,27 @@ func (r *BlobRepository) FindByPath(ctx context.Context, path string) ([]models.
 	return blobs, err
 }
 
+// CountByPath returns how many metadata rows reference the same physical path
+// (capped at 2 since callers only check whether the file is shared).
+func (r *BlobRepository) CountByPath(ctx context.Context, path string) (int64, error) {
+	var count int64
+	sub := r.db.WithContext(ctx).Model(&models.Blob{}).Select("1").Where("path = ?", path).Limit(2)
+	err := r.db.WithContext(ctx).Table("(?) AS t", sub).Count(&count).Error
+	return count, err
+}
+
 func (r *BlobRepository) IncrementCounter(ctx context.Context, id uuid.UUID, field string) error {
 	return r.db.WithContext(ctx).Model(&models.Blob{}).
 		Where("id = ?", id).
-		Update(field, gorm.Expr("COALESCE("+field+", 0) + 1")).Error
+		UpdateColumn(field, gorm.Expr("COALESCE("+field+", 0) + 1")).Error
 }
 
-// FindExpired returns blobs whose expiry date has passed.
+// FindExpired returns up to 500 blobs whose expiry date has passed.
 func (r *BlobRepository) FindExpired(ctx context.Context, before time.Time) ([]models.Blob, error) {
 	var blobs []models.Blob
 	err := r.db.WithContext(ctx).
 		Where("expires_at IS NOT NULL AND expires_at <= ?", before).
+		Limit(500).
 		Find(&blobs).Error
 	return blobs, err
 }

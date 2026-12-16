@@ -135,9 +135,9 @@ func (s *MultipartService) UploadChunk(ctx context.Context, in ChunkInput) error
 		written = info.Size
 	}
 
-	if s.cfg.MinChunkSize > 0 && written < s.cfg.MinChunkSize {
+	if written <= 0 {
 		_ = s.storage.Delete(ctx, chunkBucket, key)
-		return fmt.Errorf("chunk too small (min %d bytes)", s.cfg.MinChunkSize)
+		return fmt.Errorf("chunk cannot be empty")
 	}
 	if s.cfg.MaxChunkSize > 0 && written > s.cfg.MaxChunkSize {
 		_ = s.storage.Delete(ctx, chunkBucket, key)
@@ -206,7 +206,11 @@ func (s *MultipartService) Status(ctx context.Context, uploadID, userID uuid.UUI
 		return nil, ErrUnauthorized
 	}
 	if chunkSize <= 0 {
-		chunkSize = 102400
+		if s.cfg.MinChunkSize > 0 {
+			chunkSize = int(s.cfg.MinChunkSize)
+		} else {
+			chunkSize = 102400
+		}
 	}
 
 	var chunksDone []int

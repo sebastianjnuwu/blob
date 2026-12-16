@@ -79,19 +79,37 @@ func (d *FilesystemDriver) Put(ctx context.Context, bucket, key string, r io.Rea
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("failed to create parent directory: %w", err)
 	}
-	out, err := os.Create(path)
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return fmt.Errorf("failed to create file: %w", err)
+		return fmt.Errorf("failed to create temp file: %w", err)
 	}
-	defer out.Close()
-	_, err = io.Copy(out, r)
-	if err != nil {
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := io.Copy(tmp, r); err != nil {
+		_ = tmp.Close()
 		return fmt.Errorf("failed to write file: %w", err)
 	}
-	return out.Sync()
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("failed to sync file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("failed to close temp file: %w", err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("failed to rename temp file: %w", err)
+	}
+	cleanup = false
+	return nil
 }
 
 // Create implements StorageDriver.
@@ -225,13 +243,30 @@ func (d *FilesystemDriver) Move(ctx context.Context, srcBucket, srcKey, dstBucke
 	if err != nil {
 		return err
 	}
-	defer in.Close()
 	out, err := os.Create(dst)
 	if err != nil {
+		_ = in.Close()
 		return err
 	}
-	defer out.Close()
 	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = in.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		_ = in.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = in.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := in.Close(); err != nil {
+		_ = os.Remove(dst)
 		return err
 	}
 	if err := os.Remove(src); err != nil {
