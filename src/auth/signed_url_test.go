@@ -123,12 +123,6 @@ func TestExpiredSignedGrantRequiresValidSignature(t *testing.T) {
 	}
 }
 
-func TestDefaultTTLPositive(t *testing.T) {
-	if got := DefaultTTL(); got <= 0 {
-		t.Fatalf("expected positive ttl, got %v", got)
-	}
-}
-
 func TestParseURL(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/blob/x/download?id=obj&action=download&expires=123&signature=abc", nil)
 	id, action, expires, signature := ParseURL(req)

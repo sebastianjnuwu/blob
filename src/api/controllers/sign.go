@@ -34,27 +34,31 @@ type signRequest struct {
 func decodeSignRequest(w http.ResponseWriter, r *http.Request) (signRequest, error) {
 	var req signRequest
 	if r.Body == nil {
-		return req, nil
+		return signRequest{}, errors.New("expires_hours is required")
 	}
 
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSignRequestBody))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&req); err != nil {
-		if errors.Is(err, io.EOF) {
-			return req, nil
-		}
+	err := decoder.Decode(&req)
+	if err != nil && !errors.Is(err, io.EOF) {
 		return signRequest{}, err
 	}
 
-	var trailing interface{}
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		if err == nil {
-			return signRequest{}, errors.New("request must contain one JSON value")
+	if err == nil {
+		var trailing interface{}
+		if err := decoder.Decode(&trailing); err != io.EOF {
+			if err == nil {
+				return signRequest{}, errors.New("request must contain one JSON value")
+			}
+			return signRequest{}, err
 		}
-		return signRequest{}, err
 	}
 
-	if req.ExpiresHours != nil && (*req.ExpiresHours <= 0 || *req.ExpiresHours > maxSignExpiryHours) {
+	if req.ExpiresHours == nil {
+		return signRequest{}, errors.New("expires_hours is required")
+	}
+
+	if *req.ExpiresHours <= 0 || *req.ExpiresHours > maxSignExpiryHours {
 		return signRequest{}, errors.New("expires_hours is out of range")
 	}
 	if req.MaxDownloads != nil {
@@ -116,11 +120,8 @@ func SignBlobController(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now().UTC().Truncate(time.Second)
-	expires := now.Add(auth.DefaultTTL())
+	expires := now.Add(time.Duration(*options.ExpiresHours) * time.Hour)
 	var grantID *uuid.UUID
-	if options.ExpiresHours != nil {
-		expires = now.Add(time.Duration(*options.ExpiresHours) * time.Hour)
-	}
 	if options.MaxDownloads != nil {
 		if blob.Public != nil && *blob.Public {
 			functions.WriteJSONError(w, "Download-limited URLs require a private blob", http.StatusBadRequest)

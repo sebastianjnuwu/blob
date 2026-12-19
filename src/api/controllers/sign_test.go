@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"io"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -14,13 +15,21 @@ func TestDecodeSignRequest(t *testing.T) {
 	tests := []struct {
 		name      string
 		body      string
+		bodyNil   bool
 		wantErr   bool
 		wantHours int64
 		wantMax   int64
 		wantGrant string
 	}{
 		{
-			name: "should_accept_empty_body_for_legacy_signing",
+			name:    "should_require_expiry_when_body_is_missing",
+			bodyNil: true,
+			wantErr: true,
+		},
+		{
+			name:    "should_require_expiry_when_body_is_empty_json_object",
+			body:    `{}`,
+			wantErr: true,
 		},
 		{
 			name:      "should_accept_custom_expiry",
@@ -78,7 +87,11 @@ func TestDecodeSignRequest(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "/blob/id/sign", strings.NewReader(tt.body))
+			var body io.Reader = strings.NewReader(tt.body)
+			if tt.bodyNil {
+				body = nil
+			}
+			req := httptest.NewRequest("POST", "/blob/id/sign", body)
 			got, err := decodeSignRequest(httptest.NewRecorder(), req)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("decodeSignRequest() error = %v, wantErr %t", err, tt.wantErr)
