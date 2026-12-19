@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format follows Keep a Changelog principles, organized by date.
 
+## [2026-12-19]
+
+### Added
+- Added private signed download grants with per-grant expiry and download limits; repeated signing with the same grant ID cannot reset its policy or usage.
+
 ## [2026-12-16]
 
 ### Changed

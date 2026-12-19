@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -26,6 +27,8 @@ type counterUpdate struct {
 	id    uuid.UUID
 	field string
 }
+
+var ErrBlobHasActiveSignedURLGrants = errors.New("blob has active signed URL grants")
 
 // BlobService orchestrates blob operations, separating the HTTP layer from the
 // domain logic. It depends on a storage driver and metadata repository so that
@@ -75,6 +78,42 @@ func (s *BlobService) runCounterWorker() {
 		bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = s.repo.IncrementCounter(bgCtx, upd.id, upd.field)
 		cancel()
+	}
+}
+
+func (s *BlobService) CreateOrGetSignedURLGrant(ctx context.Context, id, blobID uuid.UUID, expiresHours, maxDownloads int64) (*models.SignedURLGrant, error) {
+	maxExpiryHours := int64((1<<63 - 1) / int64(time.Hour))
+	if expiresHours <= 0 || expiresHours > maxExpiryHours || maxDownloads <= 0 {
+		return nil, errors.New("invalid signed URL grant settings")
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+	grant := &models.SignedURLGrant{
+		ID:           id,
+		BlobID:       blobID,
+		ExpiresHours: expiresHours,
+		ExpiresAt:    now.Add(time.Duration(expiresHours) * time.Hour),
+		MaxDownloads: maxDownloads,
+	}
+	return s.repo.CreateOrGetSignedURLGrant(ctx, grant)
+}
+
+func (s *BlobService) ConsumeSignedURLGrant(ctx context.Context, grantID, blobID uuid.UUID, expiresAt time.Time) (bool, error) {
+	return s.repo.ConsumeSignedURLGrant(ctx, grantID, blobID, expiresAt, time.Now().UTC())
+}
+
+func (s *BlobService) RecordDownload(id uuid.UUID) {
+	s.enqueueCounter(counterUpdate{id: id, field: "download_count"})
+}
+
+func (s *BlobService) enqueueCounter(update counterUpdate) {
+	if s.counterCh == nil {
+		return
+	}
+	select {
+	case s.counterCh <- update:
+	default:
+		// Drop counter update if queue is saturated rather than blocking delivery.
 	}
 }
 
@@ -362,6 +401,9 @@ func (s *BlobService) Edit(ctx context.Context, id uuid.UUID, in EditInput) (*mo
 			blob.Bucket = oldBucket
 			blob.Path = oldPath
 		}
+		if errors.Is(err, repository.ErrActiveSignedURLGrants) {
+			return nil, ErrBlobHasActiveSignedURLGrants
+		}
 		return nil, err
 	}
 	if s.cache != nil {
@@ -445,12 +487,8 @@ func (s *BlobService) OpenBlob(ctx context.Context, blob *models.Blob, counterFi
 	if err != nil {
 		return nil, err
 	}
-	if counterField != "" && s.counterCh != nil {
-		select {
-		case s.counterCh <- counterUpdate{id: blob.ID, field: counterField}:
-		default:
-			// Drop counter update if queue is saturated rather than blocking delivery.
-		}
+	if counterField != "" {
+		s.enqueueCounter(counterUpdate{id: blob.ID, field: counterField})
 	}
 	return &BlobFile{Blob: blob, Reader: reader, Size: info.Size, ModTime: info.ModTime}, nil
 }

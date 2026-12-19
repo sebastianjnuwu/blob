@@ -76,7 +76,7 @@ See [`examples/s3/`](examples/s3/) for a working demo using `@aws-sdk/client-s3`
 | GET    | `/blob`                        | true    | List blobs                            |
 | GET    | `/blob/:id`                    | true    | Get blob metadata                     |
 | POST   | `/blob/:id`                    | true    | Edit blob fields                      |
-| POST   | `/blob/:id/sign`               | true    | Generate signed download/view URLs    |
+| POST   | `/blob/:id/sign`               | true    | Generate signed download/view URLs or a download-limited grant |
 | GET    | `/blob/:id/download`           | false   | Download blob file (supports Range)   |
 | GET    | `/blob/:id/view`               | false   | View blob inline (opens in browser)   |
 | DELETE | `/blob/:id`                    | true    | Delete blob                           |
@@ -93,6 +93,31 @@ See [`examples/s3/`](examples/s3/) for a working demo using `@aws-sdk/client-s3`
 | DELETE | `/{bucket}/{key}?uploadId=U`   | true    | S3 AbortMultipartUpload               |
 | GET    | `/{bucket}/{key}?uploadId=U`   | true    | S3 ListParts (no ETags: no cross-process resume) |
 | GET    | `/{bucket}?uploads`            | true    | S3 ListMultipartUploads               |
+
+### Per-delivery signed download grants
+
+`POST /blob/{id}/sign` accepts an optional JSON body for per-file delivery
+policies:
+
+```json
+{
+  "expires_hours": 48,
+  "max_downloads": 3,
+  "grant_id": "bb715d1b-a806-4e22-bd1f-6dd256f227ba"
+}
+```
+
+The caller supplies and persists a stable `grant_id` (for example, the
+purchase entitlement UUID). Reissuing a grant with the same ID and settings
+returns the original expiry and never resets its download count. Reusing the ID
+with different settings returns `409 Conflict`. Each authorized GET to the
+download URL consumes one use; once expired or exhausted, the URL returns
+`410 Gone`. Limited grants require a private blob and return no view URL.
+
+The explicit `expires_hours` value controls the grant lifetime and does not use
+the global 15-minute default. Bodyless requests remain backward-compatible and
+continue using `BLOB_SIGNED_URL_TTL`; an `expires_hours` value without
+`max_downloads` creates an expiring but unlimited signed link.
 
 ### S3 compatibility
 

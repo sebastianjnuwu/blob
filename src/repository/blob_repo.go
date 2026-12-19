@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // BlobRepository abstracts persistence of blob metadata.
@@ -118,7 +119,24 @@ func (r *BlobRepository) List(ctx context.Context, f ListFilter) ([]models.Blob,
 }
 
 func (r *BlobRepository) Update(ctx context.Context, blob *models.Blob) error {
-	return r.db.WithContext(ctx).Save(blob).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current models.Blob
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, "id = ?", blob.ID).Error; err != nil {
+			return err
+		}
+		if blob.Public != nil && *blob.Public {
+			var count int64
+			if err := tx.Model(&models.SignedURLGrant{}).
+				Where("blob_id = ? AND expires_at > ? AND downloads_used < max_downloads", blob.ID, time.Now().UTC()).
+				Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				return ErrActiveSignedURLGrants
+			}
+		}
+		return tx.Save(blob).Error
+	})
 }
 
 // Delete removes the metadata row.
