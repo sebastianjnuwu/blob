@@ -123,7 +123,6 @@ jobs:
               -e REDIS_URL='${{ secrets.REDIS_URL }}' \
               -e BLOB_STORAGE_PATH='${{ secrets.BLOB_STORAGE_PATH }}' \
               -e BLOB_PUBLIC_URL='${{ secrets.BLOB_PUBLIC_URL }}' \
-              -e BLOB_SIGNED_URL_TTL='${{ secrets.BLOB_SIGNED_URL_TTL }}' \
               -e BLOB_HASH_FALLBACK_ENABLED='${{ secrets.BLOB_HASH_FALLBACK_ENABLED }}' \
               -e BLOB_TRUST_PROXY='${{ secrets.BLOB_TRUST_PROXY }}' \
               -e BLOB_DEDUP_ENABLED='${{ secrets.BLOB_DEDUP_ENABLED }}' \

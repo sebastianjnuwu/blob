@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"blob/src/config"
 )
 
 // SignedURLPrefix is the query parameter name for the HMAC signature.
@@ -77,14 +75,6 @@ func secret() string {
 
 // Secret returns the HMAC secret used for signed URLs.
 func Secret() string { return secret() }
-
-// DefaultTTL is the lifetime of generated signed URLs.
-func DefaultTTL() time.Duration {
-	if config.Env != nil {
-		return config.Env.SignedURLTTL
-	}
-	return 15 * time.Minute
-}
 
 // ParseURL extracts the id, action, expires and signature from a download/view
 // request query string.

@@ -96,8 +96,8 @@ See [`examples/s3/`](examples/s3/) for a working demo using `@aws-sdk/client-s3`
 
 ### Per-delivery signed download grants
 
-`POST /blob/{id}/sign` accepts an optional JSON body for per-file delivery
-policies:
+`POST /blob/{id}/sign` requires a JSON body with an explicit expiry for each
+signed URL:
 
 ```json
 {
@@ -114,10 +114,11 @@ with different settings returns `409 Conflict`. Each authorized GET to the
 download URL consumes one use; once expired or exhausted, the URL returns
 `410 Gone`. Limited grants require a private blob and return no view URL.
 
-The explicit `expires_hours` value controls the grant lifetime and does not use
-the global 15-minute default. Bodyless requests remain backward-compatible and
-continue using `BLOB_SIGNED_URL_TTL`; an `expires_hours` value without
-`max_downloads` creates an expiring but unlimited signed link.
+Every signing request must provide an explicit `expires_hours`; Blob does not
+apply a global default lifetime. An `expires_hours` value without
+`max_downloads` creates an expiring but unlimited signed link. When setting
+`max_downloads`, also provide a stable UUID `grant_id` so reissuing the same
+grant cannot reset its download count.
 
 ### S3 compatibility
 
