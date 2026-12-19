@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -75,6 +76,10 @@ func EditBlobController(w http.ResponseWriter, r *http.Request) {
 
 	blob, err := services.Blobs.Edit(r.Context(), id, input)
 	if err != nil {
+		if errors.Is(err, services.ErrBlobHasActiveSignedURLGrants) {
+			functions.WriteJSONError(w, "Cannot make blob public while signed download grants are active", http.StatusConflict)
+			return
+		}
 		functions.WriteJSONError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
