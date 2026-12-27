@@ -2,12 +2,14 @@ package repository
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
 	"blob/src/models"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -47,6 +49,7 @@ type ListFilter struct {
 	Bucket   string
 	Search   string
 	Prefix   string
+	Metadata map[string]string
 	OrderKey bool
 	Page     int
 	PageSize int
@@ -97,6 +100,16 @@ func (r *BlobRepository) List(ctx context.Context, f ListFilter) ([]models.Blob,
 	}
 	if f.Prefix != "" {
 		query = query.Where("filename LIKE ?", f.Prefix+"%")
+	}
+	if len(f.Metadata) > 0 {
+		keys := make([]string, 0, len(f.Metadata))
+		for k := range f.Metadata {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			query = query.Where(datatypes.JSONQuery("metadata").Equals(f.Metadata[k], k))
+		}
 	}
 	order := "created_at DESC"
 	if f.OrderKey {
