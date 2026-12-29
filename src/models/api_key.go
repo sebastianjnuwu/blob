@@ -12,8 +12,9 @@ import (
 // S3-style credentials use AccessKeyID + Secret (plaintext, required to
 // verify SigV4 signatures server-side); bearer tokens use TokenHash only.
 type ApiKey struct {
-	ID          uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
-	Label       string    `gorm:"type:text;not null" json:"label"`
+	ID          uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
+	TenantID    *uuid.UUID `gorm:"type:uuid;index" json:"tenant_id,omitempty"`
+	Label       string     `gorm:"type:text;not null" json:"label"`
 	TokenHash   *string   `gorm:"type:text;uniqueIndex" json:"-"`
 	AccessKeyID *string   `gorm:"type:text;uniqueIndex" json:"access_key_id,omitempty"`
 	Secret      string    `gorm:"type:text" json:"-"`

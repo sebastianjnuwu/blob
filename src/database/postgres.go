@@ -76,7 +76,7 @@ func openPostgres(dsn string) (*gorm.DB, error) {
 		return nil, err
 	}
 
-	if err := db.AutoMigrate(&models.Blob{}, &models.MultipartUpload{}, &models.ApiKey{}, &models.Setting{}, &models.SignedURLGrant{}); err != nil {
+	if err := db.AutoMigrate(&models.Tenant{}, &models.Blob{}, &models.MultipartUpload{}, &models.ApiKey{}, &models.Setting{}, &models.SignedURLGrant{}); err != nil {
 		sqlDB.Close()
 		return nil, err
 	}

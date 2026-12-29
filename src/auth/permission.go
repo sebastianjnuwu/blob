@@ -2,6 +2,8 @@ package auth
 
 import (
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Permission identifies an allowed operation.
@@ -19,6 +21,7 @@ const (
 type APIKey struct {
 	Token     string
 	AccessKey string
+	TenantID  *uuid.UUID
 	Perms     map[Permission]bool
 }
 

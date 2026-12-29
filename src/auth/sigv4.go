@@ -19,7 +19,11 @@ const sigV4Prefix = "AWS4-HMAC-SHA256 "
 // VerifyS3Request verifies an AWS SigV4-signed request and returns the key
 // when the signature matches an active access key. now is injected for tests.
 func VerifyS3Request(r *http.Request, now time.Time) *APIKey {
-	return verifyS3(r, now, S3Credentials)
+	key := verifyS3(r, now, S3Credentials)
+	if key != nil && key.AccessKey != "" {
+		key.TenantID = S3TenantID(key.AccessKey)
+	}
+	return key
 }
 
 func verifyS3(r *http.Request, now time.Time, lookup func(string) (string, map[Permission]bool, bool)) *APIKey {
@@ -133,7 +137,11 @@ func VerifyS3Presigned(r *http.Request, now time.Time) *APIKey {
 	if q.Get("X-Amz-Signature") == "" {
 		return nil
 	}
-	return verifyS3Presigned(r, now, S3Credentials, q)
+	key := verifyS3Presigned(r, now, S3Credentials, q)
+	if key != nil && key.AccessKey != "" {
+		key.TenantID = S3TenantID(key.AccessKey)
+	}
+	return key
 }
 
 func verifyS3Presigned(r *http.Request, now time.Time, lookup func(string) (string, map[Permission]bool, bool), q url.Values) *APIKey {
