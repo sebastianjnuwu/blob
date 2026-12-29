@@ -67,6 +67,26 @@ func RegisterRoutes(mux *http.ServeMux, limiter *middleware.RateLimiter) {
 		limiter.Middleware(middleware.RequireMasterToken(http.HandlerFunc(controllers.AdminUserDetailController))),
 	)
 
+	// Folder operations: POST /blob/folders/rename and DELETE /blob/folders
+	mux.Handle(
+		"/blob/folders/rename",
+		methodHandler("POST", limiter.Middleware(
+			middleware.RequirePermission(
+				http.HandlerFunc(controllers.RenameFolderController),
+				auth.PermWrite,
+			),
+		)),
+	)
+	mux.Handle(
+		"/blob/folders",
+		methodHandler("DELETE", limiter.Middleware(
+			middleware.RequirePermission(
+				http.HandlerFunc(controllers.DeleteFolderController),
+				auth.PermDelete,
+			),
+		)),
+	)
+
 	// POST /blob/initiate (private, write)
 	mux.Handle(
 		"/blob/initiate",
