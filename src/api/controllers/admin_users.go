@@ -128,7 +128,7 @@ func AdminUserDetailController(w http.ResponseWriter, r *http.Request) {
 				functions.WriteJSONError(w, "Failed to delete user", http.StatusInternalServerError)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+			writeJSON(w, http.StatusAccepted, map[string]any{"deleting": true, "status": "deleting"})
 		default:
 			functions.WriteJSONMethodNotAllowed(w)
 		}

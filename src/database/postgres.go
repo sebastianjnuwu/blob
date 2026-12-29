@@ -81,5 +81,41 @@ func openPostgres(dsn string) (*gorm.DB, error) {
 		return nil, err
 	}
 
+	backfillBlobTenantIDs(db)
+
 	return db, nil
+}
+
+// backfillBlobTenantIDs populates blobs.tenant_id for any existing rows stored
+// under "users/<uuid>/..." that predate the explicit tenant_id column.
+func backfillBlobTenantIDs(db *gorm.DB) {
+	var rows []struct {
+		ID     string
+		Bucket string
+	}
+	if err := db.Model(&models.Blob{}).
+		Select("id, bucket").
+		Where("tenant_id IS NULL AND bucket LIKE ?", "users/%").
+		Limit(5000).
+		Scan(&rows).Error; err != nil || len(rows) == 0 {
+		return
+	}
+	for _, r := range rows {
+		rest := r.Bucket[len("users/"):]
+		if idx := indexByte(rest, '/'); idx >= 0 {
+			rest = rest[:idx]
+		}
+		if len(rest) == 36 {
+			_ = db.Model(&models.Blob{}).Where("id = ? AND tenant_id IS NULL", r.ID).Update("tenant_id", rest).Error
+		}
+	}
+}
+
+func indexByte(s string, c byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
 }

@@ -10,6 +10,7 @@ import (
 
 type Blob struct {
 	ID            uuid.UUID      `gorm:"type:uuid;primaryKey" json:"id"`
+	TenantID      *uuid.UUID     `gorm:"type:uuid;index" json:"tenant_id,omitempty"`
 	Bucket        string         `gorm:"type:text;not null;index:idx_blobs_bucket_filename_created,priority:1;index:idx_blobs_bucket_created,priority:1" json:"bucket"`
 	Filename      string         `gorm:"type:text;not null;index:idx_blobs_bucket_filename_created,priority:2" json:"filename"`
 	Mime          string         `gorm:"type:text;not null" json:"mime"`

@@ -168,6 +168,10 @@ func S3Credentials(accessKeyID string) (string, map[Permission]bool, bool) {
 	if row.Secret == "" || !isTenantActive(row.TenantID) {
 		return "", nil, false
 	}
+	secret, err := DecryptSecret(row.Secret)
+	if err != nil || secret == "" {
+		return "", nil, false
+	}
 	perms := parsePermissions(row.Scopes)
 
 	keyCacheMu.Lock()
@@ -182,10 +186,10 @@ func S3Credentials(accessKeyID string) (string, map[Permission]bool, bool) {
 			s3KeyCache = make(map[string]cachedS3Key)
 		}
 	}
-	s3KeyCache[accessKeyID] = cachedS3Key{secret: row.Secret, perms: perms, tenantID: row.TenantID, expiresAt: time.Now().Add(apiKeyCacheTTL)}
+	s3KeyCache[accessKeyID] = cachedS3Key{secret: secret, perms: perms, tenantID: row.TenantID, expiresAt: time.Now().Add(apiKeyCacheTTL)}
 	keyCacheMu.Unlock()
 
-	return row.Secret, perms, true
+	return secret, perms, true
 }
 
 // S3TenantID returns the tenant ID associated with an active S3 access key,

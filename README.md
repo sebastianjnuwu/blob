@@ -255,6 +255,7 @@ await S3.send(new PutObjectCommand({ Bucket: "demo", Key: "hello.txt", Body: "hi
 | Column         | Type        | Nullable | Description                  |
 | -------------- | ----------- | -------- | ---------------------------- |
 | id             | UUID        | No       | Unique identifier            |
+| tenant_id      | UUID        | Yes      | Owning tenant ID (indexed; `NULL` for legacy unscoped blobs) |
 | bucket         | TEXT        | No       | Logical group of files       |
 | filename       | TEXT        | No       | File name                    |
 | mime           | TEXT        | No       | MIME type                    |
@@ -279,7 +280,7 @@ await S3.send(new PutObjectCommand({ Bucket: "demo", Key: "hello.txt", Body: "hi
 | label      | TEXT        | No       | Human label (e.g. an admin email)  |
 | token_hash | TEXT        | Yes      | SHA256 of bearer tokens (one side) |
 | access_key_id | TEXT     | Yes      | S3 access key id (other side)  |
-| secret     | TEXT        | Yes      | S3 secret, server-side only        |
+| secret     | TEXT        | Yes      | S3 secret, encrypted at rest with AES-256-GCM (`BLOB_ENCRYPTION_KEY`) |
 | scopes     | TEXT        | No       | `read,write,delete,all,admin`      |
 | active     | BOOLEAN     | No       | Revoke by setting false            |
 | created_at | TIMESTAMPTZ | No       | Creation timestamp                 |
@@ -294,7 +295,7 @@ await S3.send(new PutObjectCommand({ Bucket: "demo", Key: "hello.txt", Body: "hi
 | email       | TEXT        | No       | Unique email address                                |
 | quota_bytes | BIGINT      | No       | Maximum storage quota in bytes (default `10 GiB`)   |
 | used_bytes  | BIGINT      | No       | Transactional storage usage in bytes                |
-| status      | TEXT        | No       | Account status (`active` or `blocked`)              |
+| status      | TEXT        | No       | Account status (`active`, `blocked`, or `deleting`) |
 | created_at  | TIMESTAMPTZ | No       | Creation timestamp                                  |
 | updated_at  | TIMESTAMPTZ | No       | Last update timestamp                               |
 

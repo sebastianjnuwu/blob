@@ -47,7 +47,9 @@ func (r *BlobRepository) GetByHash(ctx context.Context, hash string) (*models.Bl
 // ListFilter describes the filters for List.
 type ListFilter struct {
 	Bucket       string
+	TenantID     *uuid.UUID
 	TenantPrefix string
+	LegacyOnly   bool
 	Search       string
 	Prefix       string
 	Metadata     map[string]string
@@ -93,7 +95,15 @@ func (r *BlobRepository) List(ctx context.Context, f ListFilter) ([]models.Blob,
 	}
 
 	query := r.db.WithContext(ctx).Model(&models.Blob{}).Where("deleted_at IS NULL")
-	if f.TenantPrefix != "" {
+	if f.LegacyOnly {
+		query = query.Where("tenant_id IS NULL AND bucket <> ? AND bucket NOT LIKE ?", "users", "users/%")
+	} else if f.TenantID != nil && *f.TenantID != uuid.Nil {
+		if f.TenantPrefix != "" {
+			query = query.Where("(tenant_id = ? OR bucket = ? OR bucket LIKE ?)", *f.TenantID, f.TenantPrefix, f.TenantPrefix+"/%")
+		} else {
+			query = query.Where("tenant_id = ?", *f.TenantID)
+		}
+	} else if f.TenantPrefix != "" {
 		query = query.Where("bucket = ? OR bucket LIKE ?", f.TenantPrefix, f.TenantPrefix+"/%")
 	}
 	if f.Bucket != "" {

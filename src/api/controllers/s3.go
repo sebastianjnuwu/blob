@@ -202,11 +202,12 @@ func S3Handler(w http.ResponseWriter, r *http.Request) {
 }
 
 func s3PutObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if s3Authorize(w, r, auth.PermWrite) == nil {
+	keyAuth := s3Authorize(w, r, auth.PermWrite)
+	if keyAuth == nil {
 		return
 	}
 	if src := r.Header.Get("X-Amz-Copy-Source"); src != "" {
-		s3CopyObject(w, r, bucket, key, src)
+		s3CopyObject(w, r, keyAuth, bucket, key, src)
 		return
 	}
 	if bucket == "" || !validS3Key(key) {
@@ -267,22 +268,31 @@ func s3PutObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
 	// S3 overwrites same-key objects: upload first (dedup may share the
 	// file), then drop the previous row if it is a different object.
 	var prevID uuid.UUID
+	var prevSize int64
 	hasPrev := false
 	if prev, err := services.Blobs.GetByBucketFilename(r.Context(), bucket, key); err == nil {
-		prevID, hasPrev = prev.ID, true
+		prevID, prevSize, hasPrev = prev.ID, prev.Size, true
+	}
+
+	if err := services.Tenants.ReserveQuota(r.Context(), keyAuth.TenantID, r.ContentLength); err != nil {
+		writeS3Error(w, s3Error{http.StatusInsufficientStorage, "QuotaExceeded", "Tenant storage quota exceeded."})
+		return
 	}
 
 	blob, err := services.Blobs.Upload(r.Context(), services.UploadInput{
-		Bucket: bucket, Filename: key, Mime: mime, Size: r.ContentLength,
+		TenantID: keyAuth.TenantID, Bucket: bucket, Filename: key, Mime: mime, Size: r.ContentLength,
 		Public: public, ExpiresAt: expiresAt, Metadata: meta, File: body,
 	})
 	if err != nil {
+		services.Tenants.ReleaseQuota(r.Context(), keyAuth.TenantID, r.ContentLength)
 		logger.Error("s3 put %s/%s: %v", bucket, key, err)
 		writeS3Error(w, s3Error{http.StatusInternalServerError, "InternalError", "Failed to store object."})
 		return
 	}
 	if hasPrev && prevID != blob.ID {
-		_ = services.Blobs.Delete(r.Context(), prevID)
+		if err := services.Blobs.Delete(r.Context(), prevID); err == nil && prevSize > 0 {
+			services.Tenants.ReleaseQuota(r.Context(), keyAuth.TenantID, prevSize)
+		}
 	}
 	w.Header().Set("ETag", etagOf(blob.Hash))
 	w.WriteHeader(http.StatusOK)
@@ -361,7 +371,8 @@ func setMetaHeaders(w http.ResponseWriter, raw datatypes.JSON) {
 }
 
 func s3DeleteObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
-	if s3Authorize(w, r, auth.PermDelete) == nil {
+	keyAuth := s3Authorize(w, r, auth.PermDelete)
+	if keyAuth == nil {
 		return
 	}
 	blob, err := services.Blobs.GetByBucketFilename(r.Context(), bucket, key)
@@ -369,16 +380,23 @@ func s3DeleteObject(w http.ResponseWriter, r *http.Request, bucket, key string) 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if !auth.TenantOwnsBlob(keyAuth.TenantID, blob.TenantID, blob.Bucket) {
+		writeS3Error(w, s3Error{http.StatusForbidden, "AccessDenied", "Access denied."})
+		return
+	}
 	if err := services.Blobs.Delete(r.Context(), blob.ID); err != nil {
 		writeS3Error(w, s3Error{http.StatusInternalServerError, "InternalError", "Failed to delete object."})
 		return
+	}
+	if keyAuth.TenantID != nil && blob.Size > 0 {
+		services.Tenants.ReleaseQuota(r.Context(), keyAuth.TenantID, blob.Size)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // s3CopyObject implements S3 CopyObject (PUT + X-Amz-Copy-Source).
 // The new row shares the physical file; refcounting handles deletion.
-func s3CopyObject(w http.ResponseWriter, r *http.Request, bucket, key, src string) {
+func s3CopyObject(w http.ResponseWriter, r *http.Request, keyAuth *auth.APIKey, bucket, key, src string) {
 	if bucket == "" || !validS3Key(key) {
 		writeS3Error(w, s3Error{http.StatusBadRequest, "InvalidRequest", "Invalid bucket or key."})
 		return
@@ -393,13 +411,29 @@ func s3CopyObject(w http.ResponseWriter, r *http.Request, bucket, key, src strin
 		writeS3Error(w, s3Error{http.StatusBadRequest, "InvalidRequest", "Invalid copy source."})
 		return
 	}
+	if keyAuth != nil && keyAuth.TenantID != nil {
+		srcBucket = auth.ScopeBucket(keyAuth.TenantID, srcBucket)
+	}
 	orig, err := services.Blobs.GetByBucketFilename(r.Context(), srcBucket, srcKey)
 	if err != nil {
 		writeS3Error(w, s3Error{http.StatusNotFound, "NoSuchKey", "Copy source not found."})
 		return
 	}
+	if keyAuth != nil && !auth.TenantOwnsBlob(keyAuth.TenantID, orig.TenantID, orig.Bucket) {
+		writeS3Error(w, s3Error{http.StatusForbidden, "AccessDenied", "Access denied."})
+		return
+	}
+	if keyAuth != nil {
+		if err := services.Tenants.ReserveQuota(r.Context(), keyAuth.TenantID, orig.Size); err != nil {
+			writeS3Error(w, s3Error{http.StatusInsufficientStorage, "QuotaExceeded", "Tenant storage quota exceeded."})
+			return
+		}
+	}
 	dup := *orig
 	dup.ID = uuid.New()
+	if keyAuth != nil {
+		dup.TenantID = keyAuth.TenantID
+	}
 	dup.Bucket = bucket
 	dup.Filename = key
 	dup.CreatedAt = time.Now()
@@ -485,7 +519,8 @@ func s3DeleteBucket(w http.ResponseWriter, r *http.Request, bucket string) {
 }
 
 func s3ListBuckets(w http.ResponseWriter, r *http.Request) {
-	if s3Authorize(w, r, auth.PermRead) == nil {
+	keyAuth := s3Authorize(w, r, auth.PermRead)
+	if keyAuth == nil {
 		return
 	}
 	buckets, err := services.Blobs.Buckets(r.Context())
@@ -499,7 +534,14 @@ func s3ListBuckets(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]outBucket, 0, len(buckets))
 	for _, b := range buckets {
-		items = append(items, outBucket{Name: b.Name, CreationDate: b.CreatedAt.UTC().Format(time.RFC3339)})
+		if !auth.TenantOwnsBucket(keyAuth.TenantID, b.Name) {
+			continue
+		}
+		name := auth.StripTenantPrefix(keyAuth.TenantID, b.Name)
+		if name == "" {
+			continue
+		}
+		items = append(items, outBucket{Name: name, CreationDate: b.CreatedAt.UTC().Format(time.RFC3339)})
 	}
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
@@ -524,7 +566,12 @@ func s3ListBuckets(w http.ResponseWriter, r *http.Request) {
 }
 
 func s3ListObjects(w http.ResponseWriter, r *http.Request, bucket string) {
-	if s3Authorize(w, r, auth.PermRead) == nil {
+	keyAuth := s3Authorize(w, r, auth.PermRead)
+	if keyAuth == nil {
+		return
+	}
+	if !auth.TenantOwnsBucket(keyAuth.TenantID, bucket) {
+		writeS3Error(w, s3Error{http.StatusForbidden, "AccessDenied", "Access denied."})
 		return
 	}
 	q := r.URL.Query()
@@ -547,8 +594,13 @@ func s3ListObjects(w http.ResponseWriter, r *http.Request, bucket string) {
 	}
 	encodeURL := q.Get("encoding-type") == "url"
 
+	var tenantPrefix string
+	if keyAuth.TenantID != nil {
+		tenantPrefix = auth.TenantPrefix(*keyAuth.TenantID)
+	}
 	res, err := services.Blobs.List(r.Context(), repository.ListFilter{
-		Bucket: bucket, Prefix: prefix, OrderKey: true,
+		Bucket: bucket, TenantID: keyAuth.TenantID, TenantPrefix: tenantPrefix,
+		LegacyOnly: keyAuth.TenantID == nil, Prefix: prefix, OrderKey: true,
 		Page: offset/maxKeys + 1, PageSize: maxKeys,
 	})
 	if err != nil {
@@ -608,7 +660,7 @@ func s3ListObjects(w http.ResponseWriter, r *http.Request, bucket string) {
 	}
 	out := result{
 		Xmlns: "http://s3.amazonaws.com/doc/2006-03-01/",
-		Name:  bucket, Prefix: prefix, KeyCount: len(items), MaxKeys: maxKeys,
+		Name:  auth.StripTenantPrefix(keyAuth.TenantID, bucket), Prefix: prefix, KeyCount: len(items), MaxKeys: maxKeys,
 		IsTruncated: truncated,
 		Contents:    items,
 	}
@@ -640,7 +692,7 @@ func s3CreateMultipart(w http.ResponseWriter, r *http.Request, bucket, key strin
 		return
 	}
 	upload, err := services.Multipart.Initiate(r.Context(), services.InitiateInput{
-		UserID: s3SessionUser(r, keyAuth), Bucket: bucket, Filename: key,
+		UserID: s3SessionUser(r, keyAuth), TenantID: keyAuth.TenantID, Bucket: bucket, Filename: key,
 	})
 	if err != nil {
 		writeS3Error(w, s3Error{http.StatusInternalServerError, "InternalError", "Failed to initiate upload."})
@@ -656,7 +708,7 @@ func s3CreateMultipart(w http.ResponseWriter, r *http.Request, bucket, key strin
 		UploadID string   `xml:"UploadId"`
 	}{
 		Xmlns:  "http://s3.amazonaws.com/doc/2006-03-01/",
-		Bucket: bucket, Key: key, UploadID: upload.ID.String(),
+		Bucket: auth.StripTenantPrefix(keyAuth.TenantID, bucket), Key: key, UploadID: upload.ID.String(),
 	})
 }
 
