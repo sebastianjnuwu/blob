@@ -1,7 +1,6 @@
 package controllers
 
 import (
-	"crypto/subtle"
 	"mime"
 	"net/http"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"blob/src/auth"
-	"blob/src/config"
 	"blob/src/functions"
 	"blob/src/lib/logger"
 	"blob/src/metrics"
@@ -47,21 +45,8 @@ func hasValidToken(r *http.Request) bool {
 	return auth.Verify(strings.TrimSpace(header[7:])) != nil
 }
 
-// hasValidHash checks the legacy ?hash= authorization for private blobs.
-// It can be disabled via BLOB_HASH_FALLBACK_ENABLED=false.
-func hasValidHash(r *http.Request, blob *models.Blob) bool {
-	if config.Env != nil && !config.Env.HashFallbackEnabled {
-		return false
-	}
-	hashParam := strings.TrimSpace(r.URL.Query().Get("hash"))
-	if blob.Hash == "" || hashParam == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(hashParam), []byte(blob.Hash)) == 1
-}
-
 // canAccessBlob evaluates all authorization paths for a private blob:
-// signed URL, legacy hash and bearer token.
+// signed URL and bearer token.
 func canAccessBlob(r *http.Request, blob *models.Blob, action auth.Action) bool {
 	if blob.Public != nil && *blob.Public {
 		return true
@@ -70,7 +55,6 @@ func canAccessBlob(r *http.Request, blob *models.Blob, action auth.Action) bool 
 		return auth.ValidSignedURL(r, blob.ID.String(), action)
 	}
 	return auth.ValidSignedURL(r, blob.ID.String(), action) ||
-		hasValidHash(r, blob) ||
 		hasValidToken(r)
 }
 
