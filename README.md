@@ -19,6 +19,31 @@
   <img src="./assets/banner.jpg" alt="Blob — Binary Large Object Storage" width="100%" />
 </div>
 
+## Table of Contents
+
+- [Overview & Architecture](#overview--architecture)
+- [Docker Image](#docker-image)
+- [Authentication](#authentication)
+- [Multi-Tenant Administration (`/admin/users`)](#multi-tenant-administration-adminusers)
+- [Database Schema](#database-schema)
+- [API Endpoints](#api-endpoints)
+- [S3 Compatibility](#s3-compatibility)
+
+## Overview & Architecture
+
+Blob is a lightweight, self-hosted **HTTP & S3-compatible object storage service** built in **Go 1.27.5**. It provides multi-tenant isolation, server-enforced storage quotas, signed URLs with download grants, L1 in-memory + L2 Redis metadata caching, and `os.Root`-confined filesystem storage.
+
+```mermaid
+flowchart LR
+    Admin[Admin Client] -->|BLOB_MASTER_TOKEN| AdminAPI[/admin/users/*/]
+    Client[Tenant App / S3 SDK] -->|Bearer or SigV4| DataAPI[/blob/* & S3 API/]
+
+    AdminAPI --> PG[(PostgreSQL)]
+    DataAPI --> Cache[L1 Memory + Redis L2]
+    Cache --> PG
+    DataAPI --> FS[(Filesystem · os.Root<br/>users/&lt;tenant_id&gt;/&lt;bucket&gt;)]
+```
+
 ## Docker Image
 
 This project automatically builds and publishes a Docker image to **GitHub Container Registry (GHCR)** on every push to the `production` branch.
