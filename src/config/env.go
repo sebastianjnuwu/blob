@@ -31,7 +31,6 @@ type Config struct {
 	TmpCleanupInterval     time.Duration
 	TmpCleanupThreshold    time.Duration
 	DedupEnabled           bool
-	HashFallbackEnabled    bool
 }
 
 // Env is the process-wide configuration, populated by Load.
@@ -106,7 +105,6 @@ func Load() *Config {
 		TmpCleanupInterval:     getenvDuration("BLOB_TMP_CLEANUP_INTERVAL", 24*time.Hour),
 		TmpCleanupThreshold:    getenvDuration("BLOB_TMP_CLEANUP_THRESHOLD", 24*time.Hour),
 		DedupEnabled:           getenvBool("BLOB_DEDUP_ENABLED", false),
-		HashFallbackEnabled:    getenvBool("BLOB_HASH_FALLBACK_ENABLED", true),
 	}
 	Env = cfg
 	return cfg
