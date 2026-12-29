@@ -336,10 +336,13 @@ S3_SECRET_ACCESS_KEY=your-secret-key
 S3_BUCKET=demo
 ```
 
-Create S3 credentials using the CLI:
+Create S3 credentials for a tenant using the Admin API:
 
 ```bash
-go run . admin create --label demo --scopes read,write --s3
+curl -X POST https://your-blob-host/admin/users/<tenant-uuid>/keys \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"s3","label":"demo","scopes":"read,write"}'
 ```
 
 Install the AWS SDK:
