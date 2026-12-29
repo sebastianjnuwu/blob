@@ -59,12 +59,13 @@ ghcr.io/sebastianjnuwu/blob:latest
 
 ## Authentication
 
-There is no master token or secret stored in environment variables. API keys are stored in the database and managed through the CLI. Keys are shown only once at creation; only their hashes are stored.
+Tenant accounts and API keys are administered via the privileged **`BLOB_MASTER_TOKEN`** environment variable on `/admin/users/*` endpoints. Keys are shown only once at creation; bearer tokens are stored as SHA-256 hashes. `BLOB_MASTER_TOKEN` is strictly restricted to `/admin/*` routes and rejected on upload, download, and S3 endpoints.
 
 ```bash
-go run . admin create --label test --scopes read,write [--s3 | --bearer]
-go run . admin list
-go run . admin revoke <id>
+curl -X POST http://localhost:3000/admin/users \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Alice","email":"alice@example.com","quota_bytes":10737418240,"create_keys":true}'
 ```
 
 Private routes accept either a bearer token or an AWS SigV4 signature:
