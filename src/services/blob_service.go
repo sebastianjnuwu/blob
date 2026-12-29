@@ -142,6 +142,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 
 // UploadInput carries validated fields from the HTTP layer.
 type UploadInput struct {
+	TenantID  *uuid.UUID
 	Bucket    string
 	Filename  string
 	Mime      string
@@ -217,6 +218,7 @@ func (s *BlobService) Upload(ctx context.Context, in UploadInput) (*models.Blob,
 
 	blob := models.Blob{
 		ID:        id,
+		TenantID:  in.TenantID,
 		Bucket:    bucket,
 		Filename:  in.Filename,
 		Mime:      in.Mime,

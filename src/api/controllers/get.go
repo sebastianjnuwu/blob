@@ -24,7 +24,7 @@ func GetBlobController(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tenantID := auth.TenantIDFromRequest(r)
-	if !auth.TenantOwnsBucket(tenantID, blob.Bucket) {
+	if !auth.TenantOwnsBlob(tenantID, blob.TenantID, blob.Bucket) {
 		functions.WriteJSONError(w, "Forbidden", http.StatusForbidden)
 		return
 	}

@@ -2,6 +2,7 @@ package multipart
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"blob/src/config"
 	"blob/src/functions"
 	"blob/src/lib/logger"
+	"blob/src/repository"
 	"blob/src/services"
 
 	"github.com/google/uuid"
@@ -59,13 +61,25 @@ func InitiateUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tenantID := auth.TenantIDFromRequest(r)
+	scopedBucket := auth.ScopeBucket(tenantID, req.Bucket)
+
 	upload, err := services.Multipart.Initiate(r.Context(), services.InitiateInput{
 		UserID:   userID,
-		Bucket:   req.Bucket,
+		TenantID: tenantID,
+		Bucket:   scopedBucket,
 		Filename: req.Filename,
 		Size:     req.Size,
 	})
 	if err != nil {
+		if errors.Is(err, repository.ErrTenantBlocked) {
+			http.Error(w, "Tenant account is blocked", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, repository.ErrTenantQuotaExceeded) {
+			http.Error(w, "Tenant storage quota exceeded", http.StatusInsufficientStorage)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

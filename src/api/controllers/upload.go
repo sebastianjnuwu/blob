@@ -163,6 +163,7 @@ func UploadBlobController(w http.ResponseWriter, r *http.Request) {
 
 	start := time.Now()
 	blob, err := services.Blobs.Upload(r.Context(), services.UploadInput{
+		TenantID:  tenantID,
 		Bucket:    scopedBucket,
 		Filename:  filename,
 		Mime:      mime,

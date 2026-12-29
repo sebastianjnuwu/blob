@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	TenantStatusActive  = "active"
-	TenantStatusBlocked = "blocked"
+	TenantStatusActive   = "active"
+	TenantStatusBlocked  = "blocked"
+	TenantStatusDeleting = "deleting"
 )
 
 // Tenant represents an isolated multi-tenant storage account administered via

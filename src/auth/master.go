@@ -108,14 +108,47 @@ func StripTenantPrefix(tenantID *uuid.UUID, bucket string) string {
 	return strings.TrimPrefix(bucket, prefix+"/")
 }
 
+// ExtractTenantIDFromBucket extracts the tenant UUID from a stored bucket path
+// of the form "users/<uuid>" or "users/<uuid>/...". Returns nil otherwise.
+func ExtractTenantIDFromBucket(storedBucket string) *uuid.UUID {
+	if !strings.HasPrefix(storedBucket, "users/") {
+		return nil
+	}
+	rest := strings.TrimPrefix(storedBucket, "users/")
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		rest = rest[:i]
+	}
+	id, err := uuid.Parse(rest)
+	if err != nil || id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 // TenantOwnsBucket reports whether the given stored bucket belongs to tenantID.
-// For unscoped legacy keys (tenantID == nil), it returns true.
+// Unscoped legacy keys (tenantID == nil) can only access legacy unscoped buckets
+// and are denied access to any tenant namespace ("users/...").
 func TenantOwnsBucket(tenantID *uuid.UUID, storedBucket string) bool {
 	if tenantID == nil || *tenantID == uuid.Nil {
-		return true
+		return storedBucket != "users" && !strings.HasPrefix(storedBucket, "users/")
 	}
 	prefix := TenantPrefix(*tenantID)
 	return storedBucket == prefix || strings.HasPrefix(storedBucket, prefix+"/")
+}
+
+// TenantOwnsBlob enforces both DB-level tenant_id ownership and bucket prefix
+// isolation for a blob record.
+func TenantOwnsBlob(tenantID *uuid.UUID, blobTenantID *uuid.UUID, storedBucket string) bool {
+	if tenantID == nil || *tenantID == uuid.Nil {
+		if blobTenantID != nil && *blobTenantID != uuid.Nil {
+			return false
+		}
+		return TenantOwnsBucket(nil, storedBucket)
+	}
+	if blobTenantID != nil && *blobTenantID != uuid.Nil && *blobTenantID != *tenantID {
+		return false
+	}
+	return TenantOwnsBucket(tenantID, storedBucket)
 }
 
 // AuditAdmin writes a structured audit log entry for administrative mutations.

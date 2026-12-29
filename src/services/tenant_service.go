@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"blob/src/auth"
 	"blob/src/database"
+	"blob/src/lib/logger"
 	"blob/src/models"
 	"blob/src/repository"
 
@@ -224,11 +226,15 @@ func (s *TenantService) IssueKey(ctx context.Context, tenantID uuid.UUID, keyTyp
 			return nil, err
 		}
 		accessKey := "BLOB" + strings.ToUpper(akHex)
+		storedSecret, err := auth.EncryptSecret(skHex)
+		if err != nil {
+			return nil, err
+		}
 		k := &models.ApiKey{
 			TenantID:    &tid,
 			Label:       label,
 			AccessKeyID: &accessKey,
-			Secret:      skHex,
+			Secret:      storedSecret,
 			Scopes:      scopes,
 			Active:      true,
 		}
@@ -252,24 +258,61 @@ func (s *TenantService) RevokeKey(ctx context.Context, tenantID, keyID uuid.UUID
 	return nil
 }
 
+// Delete marks the tenant as deleting, immediately revokes all API keys and
+// invalidates auth caches, and schedules asynchronous background cleanup of
+// all tenant blobs and the tenant record.
 func (s *TenantService) Delete(ctx context.Context, id uuid.UUID) error {
 	if _, err := s.repo.GetByID(ctx, id); err != nil {
 		return err
 	}
-	prefix := auth.TenantPrefix(id)
-	blobs, err := s.repo.ListBlobsByPrefix(ctx, prefix)
-	if err == nil && Blobs != nil {
-		for _, b := range blobs {
-			_ = Blobs.Delete(ctx, b.ID)
-		}
+	if _, err := s.repo.UpdateFields(ctx, id, map[string]any{"status": models.TenantStatusDeleting}); err != nil {
+		return err
 	}
-	_ = s.repo.DeleteKeysForTenant(ctx, id)
-	if err := s.repo.Delete(ctx, id); err != nil {
+	if err := s.repo.DeleteKeysForTenant(ctx, id); err != nil {
 		return err
 	}
 	auth.InvalidateKeyCaches()
-	auth.AuditAdmin("tenant.delete", id.String(), fmt.Sprintf("deleted_blobs=%d", len(blobs)))
+	auth.AuditAdmin("tenant.delete.scheduled", id.String(), "status=deleting keys_revoked=true")
+
+	go s.cleanupTenantAsync(id)
 	return nil
+}
+
+func (s *TenantService) cleanupTenantAsync(id uuid.UUID) {
+	bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+
+	prefix := auth.TenantPrefix(id)
+	blobs, err := s.repo.ListBlobsByPrefix(bgCtx, prefix)
+	if err != nil {
+		logger.Server.Error("[AUDIT] tenant.delete.failed tenant=%s err=%v", id.String(), err)
+		return
+	}
+
+	deletedCount := 0
+	failedCount := 0
+	if Blobs != nil {
+		for _, b := range blobs {
+			if err := Blobs.Delete(bgCtx, b.ID); err != nil {
+				failedCount++
+				logger.Server.Error("[AUDIT] tenant.delete.blob_error tenant=%s blob=%s err=%v", id.String(), b.ID.String(), err)
+				continue
+			}
+			deletedCount++
+		}
+	}
+
+	if failedCount > 0 {
+		logger.Server.Error("[AUDIT] tenant.delete.incomplete tenant=%s deleted=%d failed=%d (tenant kept in deleting state)", id.String(), deletedCount, failedCount)
+		return
+	}
+
+	if err := s.repo.Delete(bgCtx, id); err != nil && !errors.Is(err, repository.ErrTenantNotFound) {
+		logger.Server.Error("[AUDIT] tenant.delete.record_error tenant=%s err=%v", id.String(), err)
+		return
+	}
+	auth.InvalidateKeyCaches()
+	auth.AuditAdmin("tenant.delete.completed", id.String(), fmt.Sprintf("deleted_blobs=%d", deletedCount))
 }
 
 func (s *TenantService) ReserveQuota(ctx context.Context, tenantID *uuid.UUID, delta int64) error {
@@ -333,7 +376,7 @@ func (s *TenantService) MigrateLegacy(ctx context.Context, tenantID uuid.UUID, d
 		newPath := newBucket + "/" + srcKey
 		if err := database.DB.WithContext(ctx).Model(&models.Blob{}).
 			Where("id = ?", b.ID).
-			Updates(map[string]any{"bucket": newBucket, "path": newPath}).Error; err != nil {
+			Updates(map[string]any{"tenant_id": tenantID, "bucket": newBucket, "path": newPath}).Error; err != nil {
 			return res, err
 		}
 		Blobs.cache.Invalidate(b.ID, oldBucket, b.Filename)

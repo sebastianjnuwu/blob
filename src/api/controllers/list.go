@@ -69,7 +69,9 @@ func ListBlobsController(w http.ResponseWriter, r *http.Request) {
 
 	result, err := services.Blobs.List(r.Context(), repository.ListFilter{
 		Bucket:       scopedBucket,
+		TenantID:     tenantID,
 		TenantPrefix: tenantPrefix,
+		LegacyOnly:   tenantID == nil,
 		Search:       q.Get("search"),
 		Metadata:     metaFilters,
 		Page:         page,

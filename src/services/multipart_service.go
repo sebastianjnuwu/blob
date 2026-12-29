@@ -70,6 +70,7 @@ func chunkKey(uploadID uuid.UUID, index int) string {
 // InitiateInput carries validated fields for a new upload session.
 type InitiateInput struct {
 	UserID   uuid.UUID
+	TenantID *uuid.UUID
 	Bucket   string
 	Filename string
 	Size     int64
@@ -77,18 +78,34 @@ type InitiateInput struct {
 
 // Initiate creates an upload session and its temporary directory.
 func (s *MultipartService) Initiate(ctx context.Context, in InitiateInput) (*models.MultipartUpload, error) {
+	reserved := int64(0)
+	if in.TenantID != nil && in.Size > 0 && Tenants != nil {
+		if err := Tenants.ReserveQuota(ctx, in.TenantID, in.Size); err != nil {
+			return nil, err
+		}
+		reserved = in.Size
+	}
 	upload := models.MultipartUpload{
-		UserID:     in.UserID,
-		Bucket:     in.Bucket,
-		Filename:   in.Filename,
-		Size:       in.Size,
-		ChunksDone: []byte("[]"),
-		Completed:  false,
+		UserID:        in.UserID,
+		TenantID:      in.TenantID,
+		Bucket:        in.Bucket,
+		Filename:      in.Filename,
+		Size:          in.Size,
+		ReservedBytes: reserved,
+		ChunksDone:    []byte("[]"),
+		Completed:     false,
 	}
 	if err := s.repo.Create(ctx, &upload); err != nil {
+		if reserved > 0 && Tenants != nil {
+			Tenants.ReleaseQuota(ctx, in.TenantID, reserved)
+		}
 		return nil, fmt.Errorf("failed to create upload session: %w", err)
 	}
 	if err := s.storage.EnsureBucket(ctx, chunkBucket); err != nil {
+		_ = s.repo.Delete(ctx, upload.ID)
+		if reserved > 0 && Tenants != nil {
+			Tenants.ReleaseQuota(ctx, in.TenantID, reserved)
+		}
 		return nil, fmt.Errorf("failed to create temp directory: %w", err)
 	}
 	return &upload, nil
@@ -311,6 +328,19 @@ func (s *MultipartService) Complete(ctx context.Context, in CompleteInput) (*mod
 		return nil, fmt.Errorf("final file hash mismatch (integrity check failed)")
 	}
 
+	// Reconcile tenant quota if actual assembled size differs from reserved bytes.
+	if upload.TenantID != nil && Tenants != nil {
+		delta := size - upload.ReservedBytes
+		if delta > 0 {
+			if err := Tenants.ReserveQuota(ctx, upload.TenantID, delta); err != nil {
+				_ = s.storage.Delete(ctx, chunkBucket, finalKey)
+				return nil, err
+			}
+		} else if delta < 0 {
+			Tenants.ReleaseQuota(ctx, upload.TenantID, -delta)
+		}
+	}
+
 	// Promote to the final bucket/key.
 	blobID := in.UploadID
 	if err := s.storage.Move(ctx, chunkBucket, finalKey, upload.Bucket, blobID.String()); err != nil {
@@ -320,6 +350,7 @@ func (s *MultipartService) Complete(ctx context.Context, in CompleteInput) (*mod
 
 	bl := models.Blob{
 		ID:        blobID,
+		TenantID:  upload.TenantID,
 		Bucket:    upload.Bucket,
 		Filename:  upload.Filename,
 		Mime:      mime,
@@ -387,7 +418,13 @@ func (s *MultipartService) Abort(ctx context.Context, uploadID, userID uuid.UUID
 		return fmt.Errorf("upload already completed")
 	}
 	_ = s.storage.RemoveTree(ctx, chunkBucket, uploadID.String())
-	return s.repo.Delete(ctx, uploadID)
+	if err := s.repo.Delete(ctx, uploadID); err != nil {
+		return err
+	}
+	if upload.TenantID != nil && upload.ReservedBytes > 0 && Tenants != nil {
+		Tenants.ReleaseQuota(ctx, upload.TenantID, upload.ReservedBytes)
+	}
+	return nil
 }
 
 // PartInfo describes one uploaded part.
@@ -440,6 +477,9 @@ func (s *MultipartService) CleanupAbandoned(ctx context.Context, cutoff time.Tim
 		if !upload.Completed {
 			if err := s.repo.Delete(ctx, upload.ID); err != nil {
 				continue
+			}
+			if upload.TenantID != nil && upload.ReservedBytes > 0 && Tenants != nil {
+				Tenants.ReleaseQuota(ctx, upload.TenantID, upload.ReservedBytes)
 			}
 		}
 		removed++

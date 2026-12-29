@@ -25,16 +25,14 @@ func EditBlobController(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tenantID := auth.TenantIDFromRequest(r)
-	if tenantID != nil {
-		existing, err := services.Blobs.Get(r.Context(), id)
-		if err != nil {
-			functions.WriteJSONError(w, "Blob not found", http.StatusNotFound)
-			return
-		}
-		if !auth.TenantOwnsBucket(tenantID, existing.Bucket) {
-			functions.WriteJSONError(w, "Forbidden", http.StatusForbidden)
-			return
-		}
+	existing, err := services.Blobs.Get(r.Context(), id)
+	if err != nil {
+		functions.WriteJSONError(w, "Blob not found", http.StatusNotFound)
+		return
+	}
+	if !auth.TenantOwnsBlob(tenantID, existing.TenantID, existing.Bucket) {
+		functions.WriteJSONError(w, "Forbidden", http.StatusForbidden)
+		return
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
