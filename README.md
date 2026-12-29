@@ -12,7 +12,7 @@
     <a href="https://github.com/sebastianjnuwu/blob/pkgs/container/blob">
       <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fsebastianjnuwu%2Fblob-0ea5e9?logo=docker&logoColor=white" alt="GHCR" />
     </a>
-    <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white" alt="Go" />
+    <img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white" alt="Go 1.27.5" />
     <img src="https://img.shields.io/github/license/sebastianjnuwu/blob?color=22d3ee" alt="License" />
   </p>
 
