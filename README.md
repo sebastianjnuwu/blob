@@ -1,12 +1,27 @@
-# Blob (Binary Large Object)
+<div align="center">
+  <img src="./assets/banner.jpg" alt="Blob — Binary Large Object Storage" width="100%" />
 
-Simple HTTP service for storing and retrieving binary files (blobs) with metadata.
+  <h1>Blob (Binary Large Object)</h1>
+  <p>Simple, fast HTTP &amp; S3-compatible object storage service for storing and retrieving binary files with metadata.</p>
+
+  <p>
+    <a href="https://github.com/sebastianjnuwu/blob/actions/workflows/ci.yml">
+      <img src="https://github.com/sebastianjnuwu/blob/actions/workflows/ci.yml/badge.svg" alt="CI/CD" />
+    </a>
+    <a href="https://github.com/sebastianjnuwu/blob/actions/workflows/codeql.yml">
+      <img src="https://github.com/sebastianjnuwu/blob/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" />
+    </a>
+    <a href="https://github.com/sebastianjnuwu/blob/pkgs/container/blob">
+      <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fsebastianjnuwu%2Fblob-0ea5e9?logo=docker&logoColor=white" alt="GHCR" />
+    </a>
+    <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white" alt="Go" />
+    <img src="https://img.shields.io/github/license/sebastianjnuwu/blob?color=22d3ee" alt="License" />
+  </p>
+</div>
 
 ## Docker Image
 
-![CI/CD](https://github.com/sebastianjnuwu/blob/actions/workflows/ci.yml/badge.svg)
-
-This project automatically builds and publishes a Docker image to **GitHub Container Registry (GHCR)** on every push to the `main` branch.
+This project automatically builds and publishes a Docker image to **GitHub Container Registry (GHCR)** on every push to the `production` branch.
 
 ### Pull the latest image
 
