@@ -166,8 +166,10 @@ func serveBlobFile(w http.ResponseWriter, r *http.Request, action auth.Action, d
 	}
 	if blob.Public != nil && *blob.Public {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("CDN-Cache-Control", "public, max-age=31536000")
 	} else {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("CDN-Cache-Control", "no-store")
 	}
 
 	http.ServeContent(w, r, blob.Filename, blobFile.ModTime, blobFile.Reader)

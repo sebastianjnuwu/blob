@@ -1,9 +1,12 @@
 package services
 
 import (
+	"context"
+	"encoding/json"
 	"sync"
 	"time"
 
+	"blob/src/database"
 	"blob/src/models"
 
 	"github.com/google/uuid"
@@ -11,8 +14,18 @@ import (
 
 const (
 	blobCacheTTL        = 60 * time.Second
+	blobRedisCacheTTL   = 5 * time.Minute
+	blobRedisTimeout    = 500 * time.Millisecond
 	blobCacheMaxEntries = 5000
 )
+
+func redisIDKey(id uuid.UUID) string {
+	return "blob:meta:id:" + id.String()
+}
+
+func redisBucketKey(bucket, filename string) string {
+	return "blob:meta:key:" + bucket + ":" + filename
+}
 
 type cachedBlob struct {
 	blob      models.Blob
@@ -49,6 +62,10 @@ func (c *blobCache) GetByID(id uuid.UUID) (*models.Blob, bool) {
 	entry, ok := c.byID[id]
 	c.mu.RUnlock()
 	if !ok {
+		if b, hit := c.getRedis(redisIDKey(id)); hit {
+			c.setLocal(b)
+			return b, true
+		}
 		return nil, false
 	}
 	if now.After(entry.expiresAt) {
@@ -70,6 +87,10 @@ func (c *blobCache) GetByBucketFilename(bucket, filename string) (*models.Blob, 
 	entry, ok := c.byKey[k]
 	c.mu.RUnlock()
 	if !ok {
+		if b, hit := c.getRedis(redisBucketKey(bucket, filename)); hit {
+			c.setLocal(b)
+			return b, true
+		}
 		return nil, false
 	}
 	if now.After(entry.expiresAt) {
@@ -84,7 +105,27 @@ func (c *blobCache) GetByBucketFilename(bucket, filename string) (*models.Blob, 
 	return &cp, true
 }
 
-func (c *blobCache) Set(b *models.Blob) {
+func (c *blobCache) getRedis(key string) (*models.Blob, bool) {
+	if database.RedisClient == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), blobRedisTimeout)
+	defer cancel()
+	raw, err := database.RedisClient.Get(ctx, key).Bytes()
+	if err != nil {
+		return nil, false
+	}
+	var b models.Blob
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return nil, false
+	}
+	if b.ExpiresAt != nil && time.Now().After(*b.ExpiresAt) {
+		return nil, false
+	}
+	return &b, true
+}
+
+func (c *blobCache) setLocal(b *models.Blob) {
 	if b == nil {
 		return
 	}
@@ -127,17 +168,64 @@ func (c *blobCache) Set(b *models.Blob) {
 	c.mu.Unlock()
 }
 
-// Invalidate removes a blob from both ID and (bucket, filename) caches.
+func (c *blobCache) Set(b *models.Blob) {
+	if b == nil {
+		return
+	}
+	c.setLocal(b)
+	if database.RedisClient == nil {
+		return
+	}
+	ttl := blobRedisCacheTTL
+	if b.ExpiresAt != nil {
+		rem := time.Until(*b.ExpiresAt)
+		if rem <= 0 {
+			return
+		}
+		if rem < ttl {
+			ttl = rem
+		}
+	}
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), blobRedisTimeout)
+	defer cancel()
+	pipe := database.RedisClient.Pipeline()
+	pipe.Set(ctx, redisIDKey(b.ID), raw, ttl)
+	if b.Bucket != "" && b.Filename != "" {
+		pipe.Set(ctx, redisBucketKey(b.Bucket, b.Filename), raw, ttl)
+	}
+	_, _ = pipe.Exec(ctx)
+}
+
+// Invalidate removes a blob from both ID and (bucket, filename) caches (L1 + Redis L2).
 func (c *blobCache) Invalidate(id uuid.UUID, bucket, filename string) {
+	var oldBucket, oldFilename string
 	c.mu.Lock()
 	if existing, ok := c.byID[id]; ok {
-		delete(c.byKey, bucketFilenameKey(existing.blob.Bucket, existing.blob.Filename))
+		oldBucket, oldFilename = existing.blob.Bucket, existing.blob.Filename
+		delete(c.byKey, bucketFilenameKey(oldBucket, oldFilename))
 		delete(c.byID, id)
 	}
 	if bucket != "" && filename != "" {
 		delete(c.byKey, bucketFilenameKey(bucket, filename))
 	}
 	c.mu.Unlock()
+
+	if database.RedisClient != nil {
+		keys := []string{redisIDKey(id)}
+		if oldBucket != "" && oldFilename != "" {
+			keys = append(keys, redisBucketKey(oldBucket, oldFilename))
+		}
+		if bucket != "" && filename != "" {
+			keys = append(keys, redisBucketKey(bucket, filename))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), blobRedisTimeout)
+		defer cancel()
+		_ = database.RedisClient.Del(ctx, keys...).Err()
+	}
 }
 
 // InvalidateKey removes a (bucket, filename) entry (e.g. on upload overwrite).
@@ -148,4 +236,10 @@ func (c *blobCache) InvalidateKey(bucket, filename string) {
 	c.mu.Lock()
 	delete(c.byKey, bucketFilenameKey(bucket, filename))
 	c.mu.Unlock()
+
+	if database.RedisClient != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), blobRedisTimeout)
+		defer cancel()
+		_ = database.RedisClient.Del(ctx, redisBucketKey(bucket, filename)).Err()
+	}
 }
