@@ -57,6 +57,16 @@ func RegisterRoutes(mux *http.ServeMux, limiter *middleware.RateLimiter) {
 		methodHandler("GET", limiter.Middleware(http.HandlerFunc(VersionHandler))),
 	)
 
+	// Master Admin API: /admin/users and /admin/users/*
+	mux.Handle(
+		"/admin/users",
+		limiter.Middleware(middleware.RequireMasterToken(http.HandlerFunc(controllers.AdminUsersController))),
+	)
+	mux.Handle(
+		"/admin/users/",
+		limiter.Middleware(middleware.RequireMasterToken(http.HandlerFunc(controllers.AdminUserDetailController))),
+	)
+
 	// POST /blob/initiate (private, write)
 	mux.Handle(
 		"/blob/initiate",
