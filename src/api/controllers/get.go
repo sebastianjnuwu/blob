@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"blob/src/auth"
 	"blob/src/functions"
 	"blob/src/lib/logger"
 	"blob/src/services"
@@ -21,6 +22,16 @@ func GetBlobController(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		functions.WriteJSONError(w, "Blob not found", http.StatusNotFound)
 		return
+	}
+	tenantID := auth.TenantIDFromRequest(r)
+	if !auth.TenantOwnsBucket(tenantID, blob.Bucket) {
+		functions.WriteJSONError(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if tenantID != nil {
+		cp := *blob
+		cp.Bucket = auth.StripTenantPrefix(tenantID, cp.Bucket)
+		blob = &cp
 	}
 
 	w.Header().Set("Content-Type", "application/json")

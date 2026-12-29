@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"blob/src/auth"
 	"blob/src/functions"
 	"blob/src/lib/logger"
 	"blob/src/services"
@@ -21,6 +22,19 @@ func EditBlobController(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		functions.WriteJSONError(w, "Invalid blob id", http.StatusBadRequest)
 		return
+	}
+
+	tenantID := auth.TenantIDFromRequest(r)
+	if tenantID != nil {
+		existing, err := services.Blobs.Get(r.Context(), id)
+		if err != nil {
+			functions.WriteJSONError(w, "Blob not found", http.StatusNotFound)
+			return
+		}
+		if !auth.TenantOwnsBucket(tenantID, existing.Bucket) {
+			functions.WriteJSONError(w, "Forbidden", http.StatusForbidden)
+			return
+		}
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -60,7 +74,8 @@ func EditBlobController(w http.ResponseWriter, r *http.Request) {
 			functions.WriteJSONError(w, "Bucket can only contain letters, numbers, '/', '-', and '_'", http.StatusBadRequest)
 			return
 		}
-		input.Bucket = req.Bucket
+		scoped := auth.ScopeBucket(tenantID, *req.Bucket)
+		input.Bucket = &scoped
 	}
 	if req.Filename != nil && *req.Filename != "" {
 		if len(*req.Filename) > 255 {
@@ -82,6 +97,12 @@ func EditBlobController(w http.ResponseWriter, r *http.Request) {
 		}
 		functions.WriteJSONError(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+
+	if tenantID != nil {
+		cp := *blob
+		cp.Bucket = auth.StripTenantPrefix(tenantID, cp.Bucket)
+		blob = &cp
 	}
 
 	w.Header().Set("Content-Type", "application/json")

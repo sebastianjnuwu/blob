@@ -60,6 +60,10 @@ func s3Credentials(r *http.Request) *auth.APIKey {
 
 // s3Authorize returns the key for bearer or SigV4 credentials or writes the error.
 func s3Authorize(w http.ResponseWriter, r *http.Request, perm auth.Permission) *auth.APIKey {
+	if auth.VerifyMaster(bearerTokenOf(r)) {
+		writeS3Error(w, s3Error{http.StatusForbidden, "AccessDenied", "Master token cannot be used on S3 routes."})
+		return nil
+	}
 	key := s3Credentials(r)
 	if key == nil {
 		writeS3Error(w, s3Error{http.StatusForbidden, "SignatureDoesNotMatch", "The request signature does not match."})
@@ -125,6 +129,11 @@ func validS3Key(key string) bool {
 func S3Handler(w http.ResponseWriter, r *http.Request) {
 	bucket, key := splitS3Path(r.URL.Path)
 	q := r.URL.Query()
+	if bucket != "" {
+		if k := s3Credentials(r); k != nil && k.TenantID != nil {
+			bucket = auth.ScopeBucket(k.TenantID, bucket)
+		}
+	}
 
 	switch r.Method {
 	case "PUT":

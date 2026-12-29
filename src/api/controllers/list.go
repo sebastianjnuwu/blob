@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"blob/src/auth"
 	"blob/src/functions"
 	"blob/src/lib/logger"
 	"blob/src/repository"
@@ -56,8 +57,11 @@ func ListBlobsController(w http.ResponseWriter, r *http.Request) {
 		metaFilters[key] = values[0]
 	}
 
+	tenantID := auth.TenantIDFromRequest(r)
+	scopedBucket := auth.ScopeBucket(tenantID, q.Get("bucket"))
+
 	result, err := services.Blobs.List(r.Context(), repository.ListFilter{
-		Bucket:   q.Get("bucket"),
+		Bucket:   scopedBucket,
 		Search:   q.Get("search"),
 		Metadata: metaFilters,
 		Page:     page,
@@ -66,6 +70,11 @@ func ListBlobsController(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		functions.WriteJSONError(w, "Failed to list blobs", http.StatusInternalServerError)
 		return
+	}
+	if tenantID != nil {
+		for i := range result.Blobs {
+			result.Blobs[i].Bucket = auth.StripTenantPrefix(tenantID, result.Blobs[i].Bucket)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
