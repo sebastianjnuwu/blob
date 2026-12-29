@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -206,7 +207,7 @@ func (s *MultipartService) Status(ctx context.Context, uploadID, userID uuid.UUI
 		return nil, ErrUnauthorized
 	}
 	if chunkSize <= 0 {
-		if s.cfg.MinChunkSize > 0 {
+		if s.cfg.MinChunkSize > 0 && s.cfg.MinChunkSize <= math.MaxInt32 {
 			chunkSize = int(s.cfg.MinChunkSize)
 		} else {
 			chunkSize = 102400
@@ -219,10 +220,11 @@ func (s *MultipartService) Status(ctx context.Context, uploadID, userID uuid.UUI
 	for _, idx := range chunksDone {
 		chunkMap[idx] = true
 	}
-	totalChunks := int((upload.Size + int64(chunkSize) - 1) / int64(chunkSize))
-	if totalChunks > maxChunkStatusEntries {
+	totalChunks64 := (upload.Size + int64(chunkSize) - 1) / int64(chunkSize)
+	if totalChunks64 < 0 || totalChunks64 > maxChunkStatusEntries {
 		return nil, fmt.Errorf("upload too large to report chunk status")
 	}
+	totalChunks := int(totalChunks64)
 	var missing []int
 	for i := 0; i < totalChunks; i++ {
 		if !chunkMap[i] {
