@@ -113,23 +113,49 @@ func (r *TenantRepository) ReleaseQuota(ctx context.Context, tenantID uuid.UUID,
 		Update("used_bytes", gorm.Expr("GREATEST(0, used_bytes - ?)", delta)).Error
 }
 
-// RecalculateUsage recomputes used_bytes and object_count from the blobs table
-// for the given tenant prefix ("users/<uuid>").
+// RecalculateUsage atomically recomputes used_bytes (committed blobs + in-flight
+// multipart reservations) and object_count inside a row-locked transaction so it
+// never races with concurrent ReserveQuota/ReleaseQuota calls.
 func (r *TenantRepository) RecalculateUsage(ctx context.Context, tenantID uuid.UUID, prefix string) (int64, int64, error) {
-	var row struct {
-		Count int64
-		Total int64
-	}
-	err := r.db.WithContext(ctx).Model(&models.Blob{}).
-		Select("COUNT(*) AS count, COALESCE(SUM(size), 0) AS total").
-		Where("bucket = ? OR bucket LIKE ?", prefix, prefix+"/%").
-		Scan(&row).Error
+	var totalBytes, objectCount int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var t models.Tenant
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", tenantID).First(&t).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrTenantNotFound
+			}
+			return err
+		}
+
+		var blobRow struct {
+			Count int64
+			Total int64
+		}
+		if err := tx.Model(&models.Blob{}).
+			Select("COUNT(*) AS count, COALESCE(SUM(size), 0) AS total").
+			Where("deleted_at IS NULL AND (tenant_id = ? OR bucket = ? OR bucket LIKE ?)", tenantID, prefix, prefix+"/%").
+			Scan(&blobRow).Error; err != nil {
+			return err
+		}
+
+		var reserved int64
+		if err := tx.Model(&models.MultipartUpload{}).
+			Select("COALESCE(SUM(reserved_bytes), 0)").
+			Where("tenant_id = ? AND completed = ?", tenantID, false).
+			Scan(&reserved).Error; err != nil {
+			return err
+		}
+
+		totalBytes = blobRow.Total + reserved
+		objectCount = blobRow.Count
+
+		return tx.Model(&models.Tenant{}).Where("id = ?", tenantID).
+			Update("used_bytes", totalBytes).Error
+	})
 	if err != nil {
 		return 0, 0, err
 	}
-	_ = r.db.WithContext(ctx).Model(&models.Tenant{}).Where("id = ?", tenantID).
-		Update("used_bytes", row.Total).Error
-	return row.Total, row.Count, nil
+	return totalBytes, objectCount, nil
 }
 
 func (r *TenantRepository) ListKeys(ctx context.Context, tenantID uuid.UUID) ([]models.ApiKey, error) {
