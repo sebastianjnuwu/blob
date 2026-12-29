@@ -649,3 +649,42 @@ Use the HTTP status code and error details to distinguish missing objects, inval
 - Keep access keys and secret keys on the server. Do not expose them in frontend applications.
 
 For additional service-specific endpoints, including health checks, metrics, and Blob's chunked upload workflow, see the corresponding API documentation.
+
+
+## Multi-Tenant Administration (`/admin/users`)
+
+Blob supports isolated multi-tenant accounts managed via a privileged `BLOB_MASTER_TOKEN` (environment variable only; explicitly rejected on upload, download, and S3 routes). Existing unscoped API keys (`tenant_id IS NULL`) remain 100% backward-compatible.
+
+### Admin Endpoints (require `Authorization: Bearer $BLOB_MASTER_TOKEN`)
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/admin/users` | Create a tenant (`name`, `email`, `quota_bytes`, optional `create_keys: true`) |
+| `GET` | `/admin/users` | List tenants (`?page=&limit=&status=&q=`) |
+| `GET` | `/admin/users/{id}` | Get tenant details and active key metadata |
+| `PATCH` | `/admin/users/{id}` | Update `name`, `email`, or `status` (`active` \| `blocked`) |
+| `PATCH` | `/admin/users/{id}/quota` | Update `quota_bytes` |
+| `GET` | `/admin/users/{id}/usage` | Get `used_bytes`, `quota_bytes`, `object_count`, and `utilization_percent` |
+| `DELETE` | `/admin/users/{id}` | Delete tenant, revoke all keys, and remove stored objects |
+| `POST` | `/admin/users/{id}/keys` | Issue a tenant-scoped `bearer` or `s3` credential |
+| `DELETE` | `/admin/users/{id}/keys/{keyId}` | Revoke a specific tenant credential |
+
+### Folder Operations (tenant-scoped)
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/blob/folders/rename` | Move/rename a folder prefix (`{"from":"old","to":"new"}`) without breaking `/blob/{id}` URLs |
+| `DELETE` | `/blob/folders?prefix=...` | Recursively delete all objects under a folder prefix and reclaim tenant quota |
+
+### CLI Commands
+
+```bash
+blob admin create-user --name "Alice" --email "alice@example.com" --quota-bytes 10737418240 --keys
+blob admin list-users
+blob admin set-quota --id <tenant-uuid> --quota-bytes 53687091200
+blob admin block-user --id <tenant-uuid>
+blob admin unblock-user --id <tenant-uuid>
+blob admin usage --id <tenant-uuid>
+blob admin create-key --tenant <tenant-uuid> --type s3
+blob admin migrate-legacy --tenant <tenant-uuid> --dry-run
+```
