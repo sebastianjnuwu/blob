@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -9,10 +10,12 @@ import (
 	"time"
 
 	"blob/src/api/validators"
+	"blob/src/auth"
 	"blob/src/config"
 	"blob/src/functions"
 	"blob/src/lib/logger"
 	"blob/src/metrics"
+	"blob/src/repository"
 	"blob/src/services"
 )
 
@@ -142,9 +145,25 @@ func UploadBlobController(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	tenantID := auth.TenantIDFromRequest(r)
+	scopedBucket := auth.ScopeBucket(tenantID, fields.Bucket)
+
+	if err := services.Tenants.ReserveQuota(r.Context(), tenantID, header.Size); err != nil {
+		if errors.Is(err, repository.ErrTenantBlocked) {
+			functions.WriteJSONError(w, "Tenant account is blocked", http.StatusForbidden)
+			return
+		}
+		if errors.Is(err, repository.ErrTenantQuotaExceeded) {
+			functions.WriteJSONError(w, "Tenant storage quota exceeded", http.StatusInsufficientStorage)
+			return
+		}
+		functions.WriteJSONError(w, "Failed to verify tenant quota", http.StatusInternalServerError)
+		return
+	}
+
 	start := time.Now()
 	blob, err := services.Blobs.Upload(r.Context(), services.UploadInput{
-		Bucket:    fields.Bucket,
+		Bucket:    scopedBucket,
 		Filename:  filename,
 		Mime:      mime,
 		Size:      header.Size,
@@ -154,11 +173,17 @@ func UploadBlobController(w http.ResponseWriter, r *http.Request) {
 		File:      file,
 	})
 	if err != nil {
+		services.Tenants.ReleaseQuota(r.Context(), tenantID, header.Size)
 		metrics.Default.RecordError()
 		functions.WriteJSONError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	metrics.Default.RecordUpload(blob.Size, time.Since(start))
+	if tenantID != nil {
+		cp := *blob
+		cp.Bucket = auth.StripTenantPrefix(tenantID, cp.Bucket)
+		blob = &cp
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(blob); err != nil {
