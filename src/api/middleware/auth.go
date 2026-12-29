@@ -17,14 +17,11 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(header[7:])
 }
 
-// AuthMiddleware requires a valid credential: bearer token or SigV4 signature.
-func AuthMiddleware(next http.Handler) http.Handler {
+// RequireMasterToken protects /admin/* endpoints with BLOB_MASTER_TOKEN.
+func RequireMasterToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := auth.Verify(bearerToken(r))
-		if key == nil {
-			key = auth.VerifyS3(r)
-		}
-		if key == nil {
+		tok := bearerToken(r)
+		if !auth.VerifyMaster(tok) {
 			functions.WriteJSONError(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -32,11 +29,38 @@ func AuthMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// AuthMiddleware requires a valid credential: bearer token or SigV4 signature.
+// Master tokens are explicitly rejected on data routes.
+func AuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok := bearerToken(r)
+		if auth.VerifyMaster(tok) {
+			functions.WriteJSONError(w, "Master token cannot be used on data routes", http.StatusForbidden)
+			return
+		}
+		key := auth.Verify(tok)
+		if key == nil {
+			key = auth.VerifyS3(r)
+		}
+		if key == nil {
+			functions.WriteJSONError(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		ctx := auth.WithTenantID(r.Context(), key.TenantID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 // RequirePermission wraps AuthMiddleware and additionally requires the
 // authenticated key to allow every listed permission.
 func RequirePermission(next http.Handler, perms ...auth.Permission) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := auth.Verify(bearerToken(r))
+		tok := bearerToken(r)
+		if auth.VerifyMaster(tok) {
+			functions.WriteJSONError(w, "Master token cannot be used on data routes", http.StatusForbidden)
+			return
+		}
+		key := auth.Verify(tok)
 		if key == nil {
 			key = auth.VerifyS3(r)
 		}
@@ -48,6 +72,7 @@ func RequirePermission(next http.Handler, perms ...auth.Permission) http.Handler
 			functions.WriteJSONError(w, "Forbidden", http.StatusForbidden)
 			return
 		}
-		next.ServeHTTP(w, r)
+		ctx := auth.WithTenantID(r.Context(), key.TenantID)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
