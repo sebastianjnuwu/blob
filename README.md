@@ -6,8 +6,8 @@
     <a href="https://github.com/sebastianjnuwu/blob/actions/workflows/ci.yml">
       <img src="https://github.com/sebastianjnuwu/blob/actions/workflows/ci.yml/badge.svg" alt="CI/CD" />
     </a>
-    <a href="https://github.com/sebastianjnuwu/blob/actions/workflows/codeql.yml">
-      <img src="https://github.com/sebastianjnuwu/blob/actions/workflows/codeql.yml/badge.svg" alt="CodeQL" />
+    <a href="https://github.com/sebastianjnuwu/blob/actions/workflows/typos.yml">
+      <img src="https://github.com/sebastianjnuwu/blob/actions/workflows/typos.yml/badge.svg" alt="Typos" />
     </a>
     <a href="https://github.com/sebastianjnuwu/blob/pkgs/container/blob">
       <img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fsebastianjnuwu%2Fblob-0ea5e9?logo=docker&logoColor=white" alt="GHCR" />
