@@ -51,6 +51,7 @@ func main() {
 
 	services.InitAsynq()
 	services.InitBlobService()
+	services.InitTenantService()
 	services.InitMultipartService()
 	queue.StartQueueWorker()
 	queue.StartCleanupScheduler()
