@@ -285,3 +285,64 @@ func (s *TenantService) ReleaseQuota(ctx context.Context, tenantID *uuid.UUID, d
 	}
 	_ = s.repo.ReleaseQuota(ctx, *tenantID, delta)
 }
+
+type MigrateLegacyResult struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	DryRun    bool      `json:"dry_run"`
+	Found     int       `json:"found"`
+	Migrated  int       `json:"migrated"`
+	UsedBytes int64     `json:"used_bytes"`
+}
+
+// MigrateLegacy moves all unscoped legacy blobs (bucket NOT LIKE 'users/%')
+// into users/<tenant_id>/<bucket> while preserving every /blob/{id} URL.
+func (s *TenantService) MigrateLegacy(ctx context.Context, tenantID uuid.UUID, dryRun bool) (*MigrateLegacyResult, error) {
+	if _, err := s.repo.GetByID(ctx, tenantID); err != nil {
+		return nil, err
+	}
+	var blobs []models.Blob
+	if err := database.DB.WithContext(ctx).
+		Where("bucket NOT LIKE ?", "users/%").
+		Find(&blobs).Error; err != nil {
+		return nil, err
+	}
+	res := &MigrateLegacyResult{
+		TenantID: tenantID,
+		DryRun:   dryRun,
+		Found:    len(blobs),
+	}
+	if dryRun || len(blobs) == 0 {
+		return res, nil
+	}
+	if Blobs == nil {
+		return nil, errors.New("blob service unavailable")
+	}
+	for _, b := range blobs {
+		oldBucket := b.Bucket
+		newBucket := auth.ScopeBucket(&tenantID, oldBucket)
+		srcBucket, srcKey := BucketKey(b.Path)
+		if srcBucket == "" {
+			srcBucket = oldBucket
+		}
+		if srcKey == "" {
+			srcKey = b.Filename
+		}
+		if err := Blobs.storage.Move(ctx, srcBucket, srcKey, newBucket, srcKey); err != nil {
+			return res, err
+		}
+		newPath := newBucket + "/" + srcKey
+		if err := database.DB.WithContext(ctx).Model(&models.Blob{}).
+			Where("id = ?", b.ID).
+			Updates(map[string]any{"bucket": newBucket, "path": newPath}).Error; err != nil {
+			return res, err
+		}
+		Blobs.cache.Invalidate(b.ID, oldBucket, b.Filename)
+		Blobs.cache.InvalidateKey(newBucket, b.Filename)
+		res.Migrated++
+	}
+	if u, err := s.Usage(ctx, tenantID); err == nil {
+		res.UsedBytes = u.UsedBytes
+	}
+	auth.AuditAdmin("tenant.migrate_legacy", tenantID.String(), fmt.Sprintf("migrated=%d used_bytes=%d", res.Migrated, res.UsedBytes))
+	return res, nil
+}

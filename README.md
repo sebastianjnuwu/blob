@@ -668,6 +668,7 @@ Blob supports isolated multi-tenant accounts managed via a privileged `BLOB_MAST
 | `DELETE` | `/admin/users/{id}` | Delete tenant, revoke all keys, and remove stored objects |
 | `POST` | `/admin/users/{id}/keys` | Issue a tenant-scoped `bearer` or `s3` credential |
 | `DELETE` | `/admin/users/{id}/keys/{keyId}` | Revoke a specific tenant credential |
+| `POST` | `/admin/users/{id}/migrate-legacy` | Migrate legacy unscoped buckets into `users/{id}/` (`{"dry_run": true\|false}`) |
 
 ### Folder Operations (tenant-scoped)
 
@@ -676,15 +677,47 @@ Blob supports isolated multi-tenant accounts managed via a privileged `BLOB_MAST
 | `POST` | `/blob/folders/rename` | Move/rename a folder prefix (`{"from":"old","to":"new"}`) without breaking `/blob/{id}` URLs |
 | `DELETE` | `/blob/folders?prefix=...` | Recursively delete all objects under a folder prefix and reclaim tenant quota |
 
-### CLI Commands
+### Quickstart Tutorials (API)
 
+#### 1. Create a tenant with initial Bearer + S3 credentials
 ```bash
-blob admin create-user --name "Alice" --email "alice@example.com" --quota-bytes 10737418240 --keys
-blob admin list-users
-blob admin set-quota --id <tenant-uuid> --quota-bytes 53687091200
-blob admin block-user --id <tenant-uuid>
-blob admin unblock-user --id <tenant-uuid>
-blob admin usage --id <tenant-uuid>
-blob admin create-key --tenant <tenant-uuid> --type s3
-blob admin migrate-legacy --tenant <tenant-uuid> --dry-run
+curl -X POST https://your-blob-host/admin/users \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Alice","email":"alice@example.com","quota_bytes":10737418240,"create_keys":true}'
+```
+
+#### 2. Update quota or block a tenant
+```bash
+curl -X PATCH https://your-blob-host/admin/users/<tenant-uuid>/quota \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"quota_bytes":53687091200}'
+
+curl -X PATCH https://your-blob-host/admin/users/<tenant-uuid> \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"blocked"}'
+```
+
+#### 3. Check usage or migrate legacy buckets into a tenant
+```bash
+curl https://your-blob-host/admin/users/<tenant-uuid>/usage \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN"
+
+curl -X POST https://your-blob-host/admin/users/<tenant-uuid>/migrate-legacy \
+  -H "Authorization: Bearer $BLOB_MASTER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"dry_run":false}'
+```
+
+#### 4. Rename or delete a folder (as a tenant)
+```bash
+curl -X POST https://your-blob-host/blob/folders/rename \
+  -H "Authorization: Bearer $TENANT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"banners","to":"promos/2026"}'
+
+curl -X DELETE "https://your-blob-host/blob/folders?prefix=promos/2026" \
+  -H "Authorization: Bearer $TENANT_TOKEN"
 ```
