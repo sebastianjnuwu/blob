@@ -34,8 +34,26 @@ func RunAdmin(args []string) int {
 		return adminList()
 	case "revoke":
 		return adminRevoke(args[1:])
+	case "create-user":
+		return adminCreateUser(args[1:])
+	case "list-users":
+		return adminListUsers(args[1:])
+	case "set-quota":
+		return adminSetQuota(args[1:])
+	case "block-user":
+		return adminSetStatus(args[1:], models.TenantStatusBlocked)
+	case "unblock-user":
+		return adminSetStatus(args[1:], models.TenantStatusActive)
+	case "delete-user":
+		return adminDeleteUser(args[1:])
+	case "usage":
+		return adminUsage(args[1:])
+	case "create-key":
+		return adminCreateTenantKey(args[1:])
+	case "migrate-legacy":
+		return adminMigrateLegacy(args[1:])
 	default:
-		fmt.Fprintln(os.Stderr, "usage: blob admin <create|list|revoke> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: blob admin <create|list|revoke|create-user|list-users|set-quota|block-user|unblock-user|delete-user|usage|create-key|migrate-legacy> [flags]")
 		return 2
 	}
 }
