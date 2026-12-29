@@ -46,13 +46,14 @@ func (r *BlobRepository) GetByHash(ctx context.Context, hash string) (*models.Bl
 
 // ListFilter describes the filters for List.
 type ListFilter struct {
-	Bucket   string
-	Search   string
-	Prefix   string
-	Metadata map[string]string
-	OrderKey bool
-	Page     int
-	PageSize int
+	Bucket       string
+	TenantPrefix string
+	Search       string
+	Prefix       string
+	Metadata     map[string]string
+	OrderKey     bool
+	Page         int
+	PageSize     int
 }
 
 // GetByBucketFilename returns the most recent live blob for an exact bucket+filename.
@@ -92,6 +93,9 @@ func (r *BlobRepository) List(ctx context.Context, f ListFilter) ([]models.Blob,
 	}
 
 	query := r.db.WithContext(ctx).Model(&models.Blob{}).Where("deleted_at IS NULL")
+	if f.TenantPrefix != "" {
+		query = query.Where("bucket = ? OR bucket LIKE ?", f.TenantPrefix, f.TenantPrefix+"/%")
+	}
 	if f.Bucket != "" {
 		query = query.Where("bucket = ?", f.Bucket)
 	}

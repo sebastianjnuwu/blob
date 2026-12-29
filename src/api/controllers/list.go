@@ -58,14 +58,22 @@ func ListBlobsController(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tenantID := auth.TenantIDFromRequest(r)
-	scopedBucket := auth.ScopeBucket(tenantID, q.Get("bucket"))
+	rawBucket := q.Get("bucket")
+	var scopedBucket, tenantPrefix string
+	if tenantID != nil {
+		tenantPrefix = auth.TenantPrefix(*tenantID)
+	}
+	if rawBucket != "" {
+		scopedBucket = auth.ScopeBucket(tenantID, rawBucket)
+	}
 
 	result, err := services.Blobs.List(r.Context(), repository.ListFilter{
-		Bucket:   scopedBucket,
-		Search:   q.Get("search"),
-		Metadata: metaFilters,
-		Page:     page,
-		PageSize: pageSize,
+		Bucket:       scopedBucket,
+		TenantPrefix: tenantPrefix,
+		Search:       q.Get("search"),
+		Metadata:     metaFilters,
+		Page:         page,
+		PageSize:     pageSize,
 	})
 	if err != nil {
 		functions.WriteJSONError(w, "Failed to list blobs", http.StatusInternalServerError)
