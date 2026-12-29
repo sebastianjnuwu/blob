@@ -178,33 +178,50 @@ curl -X DELETE "https://your-blob-host/blob/folders?prefix=promos/2026" \
 
 ## Routes
 
-| Method | Route                          | Private | Description                          |
-| ------ | ------------------------------ | ------- | ------------------------------------ |
-| PUT    | `/blob`                        | true    | Upload a blob                        |
-| POST   | `/blob/initiate`               | true    | Initiate multipart upload (huge file) |
-| PUT    | `/blob/:id/chunk`       | true    | Upload a chunk (multipart)            |
-| POST   | `/blob/:id/complete`    | true    | Complete multipart upload             |
-| GET    | `/blob/:id/status`      | true    | Check multipart upload status         |
-| GET    | `/blob`                        | true    | List blobs                            |
-| GET    | `/blob/:id`                    | true    | Get blob metadata                     |
-| POST   | `/blob/:id`                    | true    | Edit blob fields                      |
-| POST   | `/blob/:id/sign`               | true    | Generate signed download/view URLs or a download-limited grant |
-| GET    | `/blob/:id/download`           | false   | Download blob file (supports Range)   |
-| GET    | `/blob/:id/view`               | false   | View blob inline (opens in browser)   |
-| DELETE | `/blob/:id`                    | true    | Delete blob                           |
-| PUT    | `/{bucket}/{key}`              | true    | S3 PutObject (`X-Amz-Copy-Source` = Copy, `X-Amz-Acl: public-read`, `X-Blob-Expires-At` RFC3339) |
-| GET    | `/{bucket}/{key}`              | true*   | S3 GetObject (supports Range; *anonymous when public) |
-| DELETE | `/{bucket}/{key}`              | true    | S3 DeleteObject                       |
-| HEAD   | `/{bucket}/{key}`              | true*   | S3 HeadObject (*anonymous when public) |
-| PUT    | `/{bucket}/`                   | true    | S3 CreateBucket (implicit, no-op)     |
-| GET    | `/`                            | false   | S3 ListBuckets (with auth) / Hello    |
-| GET    | `/{bucket}?list-type=2`        | true    | S3 ListObjectsV2                      |
-| POST   | `/{bucket}/{key}?uploads`      | true    | S3 CreateMultipartUpload              |
-| PUT    | `/{bucket}/{key}?partNumber=N&uploadId=U` | true | S3 UploadPart (server-hashed, min `BLOB_MIN_CHUNK_SIZE`) |
-| POST   | `/{bucket}/{key}?uploadId=U`   | true    | S3 CompleteMultipartUpload            |
-| DELETE | `/{bucket}/{key}?uploadId=U`   | true    | S3 AbortMultipartUpload               |
-| GET    | `/{bucket}/{key}?uploadId=U`   | true    | S3 ListParts (no ETags: no cross-process resume) |
-| GET    | `/{bucket}?uploads`            | true    | S3 ListMultipartUploads               |
+| Method | Route                          | Auth | Description                          |
+| ------ | ------------------------------ | ---- | ------------------------------------ |
+| GET    | `/`                            | Public / S3 | Service info (or S3 `ListBuckets` when authenticated) |
+| GET    | `/health`                      | Public | Health check (Postgres, Redis, storage) |
+| GET    | `/version`                     | Public | Build version and commit metadata |
+| GET    | `/metrics`                     | Bearer / S3 (`read`) | Storage and traffic metrics |
+| POST   | `/admin/users`                 | Master Token | Create a tenant account (and optional Bearer + S3 keys) |
+| GET    | `/admin/users`                 | Master Token | List tenants (`status`, `q`, `page`, `limit`) |
+| GET    | `/admin/users/:id`             | Master Token | Get tenant details and keys |
+| PATCH  | `/admin/users/:id`             | Master Token | Update tenant name, email, or status (`active` / `blocked`) |
+| PATCH  | `/admin/users/:id/quota`       | Master Token | Update tenant storage quota (`quota_bytes`) |
+| GET    | `/admin/users/:id/usage`       | Master Token | Recalculate and return tenant storage usage |
+| POST   | `/admin/users/:id/keys`        | Master Token | Issue a new Bearer or S3 key for a tenant |
+| DELETE | `/admin/users/:id/keys/:keyId` | Master Token | Revoke a specific tenant key |
+| POST   | `/admin/users/:id/migrate-legacy` | Master Token | Move legacy unscoped blobs into a tenant (`dry_run` supported) |
+| DELETE | `/admin/users/:id`             | Master Token | Mark tenant `deleting`, revoke keys immediately, and clean up blobs asynchronously (`202 Accepted`) |
+| PUT    | `/blob`                        | Bearer / S3 (`write`) | Upload a blob                        |
+| GET    | `/blob`                        | Bearer / S3 (`read`) | List blobs                           |
+| POST   | `/blob/initiate`               | Bearer / S3 (`write`) | Initiate multipart upload (huge file) |
+| PUT    | `/blob/:id/chunk`              | Bearer / S3 (`write`) | Upload a chunk (multipart)           |
+| POST   | `/blob/:id/complete`           | Bearer / S3 (`write`) | Complete multipart upload            |
+| GET    | `/blob/:id/status`             | Bearer / S3 (`read`) | Check multipart upload status        |
+| POST   | `/blob/folders/rename`         | Bearer / S3 (`write`) | Rename/move a folder prefix (preserves `/blob/:id` URLs) |
+| DELETE | `/blob/folders`                | Bearer / S3 (`delete`) | Recursively delete a folder prefix (`?prefix=...`) |
+| GET    | `/blob/:id`                    | Bearer / S3 (`read`) | Get blob metadata                    |
+| POST   | `/blob/:id`                    | Bearer / S3 (`write`) | Edit blob fields                     |
+| POST   | `/blob/:id/sign`               | Bearer / S3 (`read`) | Generate signed download/view URLs or a download-limited grant |
+| GET    | `/blob/:id/download`           | Public / Signed / Bearer | Download blob file (supports Range)  |
+| GET    | `/blob/:id/view`               | Public / Signed / Bearer | View blob inline (opens in browser)  |
+| DELETE | `/blob/:id`                    | Bearer / S3 (`delete`) | Delete blob                          |
+| PUT    | `/{bucket}/`                   | Bearer / S3 (`write`) | S3 CreateBucket (implicit, no-op)    |
+| HEAD   | `/{bucket}/`                   | Bearer / S3 (`read`) | S3 HeadBucket                        |
+| DELETE | `/{bucket}/`                   | Bearer / S3 (`delete`) | S3 DeleteBucket (must be empty)      |
+| GET    | `/{bucket}?list-type=2`        | Bearer / S3 (`read`) | S3 ListObjectsV2 (tenant-isolated)   |
+| PUT    | `/{bucket}/{key}`              | Bearer / S3 (`write`) | S3 PutObject (`X-Amz-Copy-Source` = Copy, `X-Amz-Acl: public-read`, `X-Blob-Expires-At` RFC3339) |
+| GET    | `/{bucket}/{key}`              | Public* / Bearer / S3 | S3 GetObject (supports Range; *anonymous when public) |
+| HEAD   | `/{bucket}/{key}`              | Public* / Bearer / S3 | S3 HeadObject (*anonymous when public) |
+| DELETE | `/{bucket}/{key}`              | Bearer / S3 (`delete`) | S3 DeleteObject                      |
+| POST   | `/{bucket}/{key}?uploads`      | Bearer / S3 (`write`) | S3 CreateMultipartUpload             |
+| PUT    | `/{bucket}/{key}?partNumber=N&uploadId=U` | Bearer / S3 (`write`) | S3 UploadPart (server-hashed, min `BLOB_MIN_CHUNK_SIZE`) |
+| POST   | `/{bucket}/{key}?uploadId=U`   | Bearer / S3 (`write`) | S3 CompleteMultipartUpload           |
+| DELETE | `/{bucket}/{key}?uploadId=U`   | Bearer / S3 (`write`) | S3 AbortMultipartUpload              |
+| GET    | `/{bucket}/{key}?uploadId=U`   | Bearer / S3 (`read`) | S3 ListParts (no ETags: no cross-process resume) |
+| GET    | `/{bucket}?uploads`            | Bearer / S3 (`read`) | S3 ListMultipartUploads              |
 
 ### Per-delivery signed download grants
 
