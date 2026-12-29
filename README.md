@@ -1,6 +1,4 @@
 <div align="center">
-  <img src="./assets/banner.jpg" alt="Blob — Binary Large Object Storage" width="100%" />
-
   <h1>Blob (Binary Large Object)</h1>
   <p>Simple, fast HTTP &amp; S3-compatible object storage service for storing and retrieving binary files with metadata.</p>
 
@@ -17,6 +15,8 @@
     <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white" alt="Go" />
     <img src="https://img.shields.io/github/license/sebastianjnuwu/blob?color=22d3ee" alt="License" />
   </p>
+
+  <img src="./assets/banner.jpg" alt="Blob — Binary Large Object Storage" width="100%" />
 </div>
 
 ## Docker Image
