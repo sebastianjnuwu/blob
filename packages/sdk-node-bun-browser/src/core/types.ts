@@ -35,6 +35,8 @@ export interface ListBlobsOptions {
 	bucket?: string;
 	page?: number;
 	limit?: number;
+	pageSize?: number;
+	meta?: Record<string, string>;
 }
 
 export interface TenantUser {

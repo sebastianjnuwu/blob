@@ -34,6 +34,13 @@ export function createObjectsModule(http: BlobHttpClient) {
 			if (options.page !== undefined) params.set("page", String(options.page));
 			if (options.limit !== undefined)
 				params.set("limit", String(options.limit));
+			if (options.pageSize !== undefined)
+				params.set("page_size", String(options.pageSize));
+			if (options.meta) {
+				for (const [k, v] of Object.entries(options.meta)) {
+					if (k && v) params.set(`meta.${k}`, v);
+				}
+			}
 			const qs = params.toString();
 			return http.request<{ items?: BlobObject[]; [key: string]: unknown }>(
 				`/blob${qs ? `?${qs}` : ""}`,
