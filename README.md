@@ -27,6 +27,7 @@
 - [Multi-Tenant Administration (`/admin/users`)](#multi-tenant-administration-adminusers)
 - [Database Schema](#database-schema)
 - [API Endpoints](#api-endpoints)
+- [Official SDKs](#official-sdks)
 - [S3 Compatibility](#s3-compatibility)
 
 ## Overview & Architecture
@@ -263,6 +264,76 @@ const S3 = new S3Client({
 });
 
 await S3.send(new PutObjectCommand({ Bucket: "demo", Key: "hello.txt", Body: "hi" }));
+```
+
+## Official SDKs
+
+Blob ships with official, zero-dependency SDKs covering all Tenant (`/blob/*`), System (`/health`, `/version`, `/metrics`), and Multi-Tenant Admin (`/admin/users/*`) routes:
+
+| SDK | Package | Docs |
+| :--- | :--- | :--- |
+| **Node.js / Bun / Browser (TypeScript)** | `@sebastianjnuwu/blob-sdk` | [`packages/sdk-node-bun-browser/README.md`](packages/sdk-node-bun-browser/README.md) |
+| **Go (1.24+)** | `github.com/sebastianjnuwu/blob/packages/sdk-golang` | [`packages/sdk-golang/README.md`](packages/sdk-golang/README.md) |
+
+### Node.js / Bun / Browser (`@sebastianjnuwu/blob-sdk`)
+
+```bash
+npm install @sebastianjnuwu/blob-sdk
+```
+
+```ts
+import { BlobClient } from "@sebastianjnuwu/blob-sdk";
+
+const blob = new BlobClient({
+  baseUrl: "http://localhost:3000",
+  apiKey: process.env.BLOB_API_KEY,
+  masterToken: process.env.BLOB_MASTER_TOKEN, // optional, only for /admin/users/*
+});
+
+const uploaded = await blob.upload("Hello, Blob!", {
+  bucket: "images",
+  fileName: "hello.txt",
+});
+
+console.log(blob.getViewUrl(uploaded.id));
+```
+
+### Go (`sdk-golang`)
+
+```bash
+go get github.com/sebastianjnuwu/blob/packages/sdk-golang@production
+```
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+
+	blobsdk "github.com/sebastianjnuwu/blob/packages/sdk-golang"
+)
+
+func main() {
+	blob := blobsdk.NewClient(blobsdk.Options{
+		BaseURL:     "http://localhost:3000",
+		APIKey:      os.Getenv("BLOB_API_KEY"),
+		MasterToken: os.Getenv("BLOB_MASTER_TOKEN"), // optional, only for /admin/users/*
+	})
+
+	ctx := context.Background()
+	uploaded, err := blob.Upload(ctx, strings.NewReader("Hello, Blob!"), blobsdk.UploadOptions{
+		Bucket:   "images",
+		FileName: "hello.txt",
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	fmt.Println(blob.GetViewURL(uploaded.ID))
+}
 ```
 
 ## Database Schema
