@@ -11,7 +11,11 @@ export class BlobHttpClient {
 	readonly defaultHeaders: Record<string, string>;
 
 	constructor(options: BlobClientOptions) {
-		this.baseUrl = options.baseUrl.replace(/\/+$/, "");
+		let end = options.baseUrl.length;
+		while (end > 0 && options.baseUrl.charCodeAt(end - 1) === 47) {
+			end--;
+		}
+		this.baseUrl = options.baseUrl.slice(0, end);
 		this.apiKey = options.apiKey;
 		this.masterToken = options.masterToken;
 		this.fetchFn = options.fetch ?? globalThis.fetch;

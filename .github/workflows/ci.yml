@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   packages: write
+  security-events: write
 
 jobs:
   format:
@@ -55,6 +56,20 @@ jobs:
 
       - name: Tests
         run: go test -race $(go list ./... | grep -v '/tests/e2e')
+
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run Sentinel Security Scan
+        run: sentinel --sarif --fail-on-cve . > sentinel.sarif
+
+      - name: Upload SARIF to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: sentinel.sarif
 
   build:
     runs-on: ubuntu-24.04
