@@ -59,7 +59,7 @@ export function createObjectsModule(http: BlobHttpClient) {
 			if (options.key) form.append("key", options.key);
 			if (options.bucket) form.append("bucket", options.bucket);
 
-			return http.request<BlobObject>("/blob", { method: "POST", body: form });
+			return http.request<BlobObject>("/blob", { method: "PUT", body: form });
 		},
 
 		async get(id: string): Promise<Response> {
@@ -96,7 +96,7 @@ export function createObjectsModule(http: BlobHttpClient) {
 
 		update(id: string, input: Record<string, unknown>) {
 			return http.request<BlobObject>(`/blob/${encodeURIComponent(id)}`, {
-				method: "PATCH",
+				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(input),
 			});
