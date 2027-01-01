@@ -1,12 +1,8 @@
-import { BlobClient } from "./client.js";
-import type { BlobClientOptions } from "./types.js";
+import { BlobClient } from "./core/client.js";
+import type { BlobClientOptions } from "./core/types.js";
 
-export { BlobClient } from "./client.js";
-export { BlobApiError } from "./errors.js";
-
-export function createBlobClient(options: BlobClientOptions): BlobClient {
-	return new BlobClient(options);
-}
+export { BlobClient } from "./core/client.js";
+export { BlobApiError } from "./core/errors.js";
 export type {
 	BlobClientOptions,
 	BlobObject,
@@ -17,4 +13,8 @@ export type {
 	TenantUser,
 	UpdateTenantInput,
 	UploadOptions,
-} from "./types.js";
+} from "./core/types.js";
+
+export function createBlobClient(options: BlobClientOptions): BlobClient {
+	return new BlobClient(options);
+}
