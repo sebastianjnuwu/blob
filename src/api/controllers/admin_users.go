@@ -175,26 +175,6 @@ func AdminUserDetailController(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, usage)
 
-	case "migrate-legacy":
-		if r.Method != http.MethodPost {
-			functions.WriteJSONMethodNotAllowed(w)
-			return
-		}
-		var body struct {
-			DryRun bool `json:"dry_run"`
-		}
-		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body)
-		res, err := services.Tenants.MigrateLegacy(r.Context(), id, body.DryRun)
-		if errors.Is(err, repository.ErrTenantNotFound) {
-			functions.WriteJSONError(w, "User not found", http.StatusNotFound)
-			return
-		}
-		if err != nil {
-			functions.WriteJSONError(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-
 	case "keys":
 		if len(parts) == 4 && r.Method == http.MethodPost {
 			var body struct {

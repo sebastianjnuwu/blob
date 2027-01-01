@@ -122,7 +122,6 @@ Blob supports isolated multi-tenant accounts managed via a privileged `BLOB_MAST
 | `DELETE` | `/admin/users/{id}` | Delete tenant, revoke all keys, and remove stored objects |
 | `POST` | `/admin/users/{id}/keys` | Issue a tenant-scoped `bearer` or `s3` credential |
 | `DELETE` | `/admin/users/{id}/keys/{keyId}` | Revoke a specific tenant credential |
-| `POST` | `/admin/users/{id}/migrate-legacy` | Migrate legacy unscoped buckets into `users/{id}/` (`{"dry_run": true\|false}`) |
 
 ### Folder Operations (tenant-scoped)
 
@@ -192,7 +191,6 @@ curl -X DELETE "https://your-blob-host/blob/folders?prefix=promos/2026" \
 | GET    | `/admin/users/:id/usage`       | Master Token | Recalculate and return tenant storage usage |
 | POST   | `/admin/users/:id/keys`        | Master Token | Issue a new Bearer or S3 key for a tenant |
 | DELETE | `/admin/users/:id/keys/:keyId` | Master Token | Revoke a specific tenant key |
-| POST   | `/admin/users/:id/migrate-legacy` | Master Token | Move legacy unscoped blobs into a tenant (`dry_run` supported) |
 | DELETE | `/admin/users/:id`             | Master Token | Mark tenant `deleting`, revoke keys immediately, and clean up blobs asynchronously (`202 Accepted`) |
 | PUT    | `/blob`                        | Bearer / S3 (`write`) | Upload a blob                        |
 | GET    | `/blob`                        | Bearer / S3 (`read`) | List blobs                           |

@@ -1,0 +1,46 @@
+{
+  "name": "@sebastianjnuwu/blob-sdk",
+  "version": "1.0.0",
+  "description": "Official Blob Object Storage SDK for Node.js, Bun, and Browser",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "author": "Sebastian Jn <sebastianjnuwu@gmail.com>",
+  "license": "Apache-2.0",
+  "keywords": [
+    "blob",
+    "storage",
+    "sdk",
+    "node",
+    "bun",
+    "browser",
+    "typescript"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "check": "npx @biomejs/biome check --write",
+    "lint": "npx @biomejs/biome lint --write",
+    "format": "npx @biomejs/biome format --write",
+    "test": "npm run build && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "tsdown": "^0.23.13",
+    "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
